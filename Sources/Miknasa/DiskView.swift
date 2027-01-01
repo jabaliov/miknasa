@@ -146,18 +146,7 @@ private struct DiskFolder: View {
     let values = large.map { Double(bytes($0)) } + (restBytes > 0 ? [Double(restBytes)] : [])
     return TreemapLayout(values: values) {
       ForEach(Array(large.enumerated()), id: \.element.path) { i, item in
-        Button {
-          item.isDir == true ? open(item) : show(item)
-        } label: {
-          block(
-            name(item), size(item), app: item.path.hasSuffix(".app") ? item.path : nil,
-            share: Double(bytes(item)) / total, rank: i,
-            folder: item.isDir == true, over: hovered == item.path)
-        }.buttonStyle(.plain).onHover { hovered = $0 ? item.path : nil }
-          .help(name(item) + " · " + size(item))
-          .accessibilityLabel(
-            (item.isDir == true ? m.l("Open ", "فتح ") : m.l("Show ", "عرض ")) + name(item) + ", "
-              + size(item))
+        tile(item, share: Double(bytes(item)) / total, rank: i)
       }
       if restBytes > 0 {
         block(
@@ -165,6 +154,21 @@ private struct DiskFolder: View {
           rank: 99, folder: false, over: false)
       }
     }.frame(height: 300).clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+  }
+  private func tile(_ item: DiskResult.Entry, share: Double, rank: Int) -> some View {
+    let folder = item.isDir == true
+    let title = name(item)
+    let amount = size(item)
+    let action = folder ? m.l("Open ", "فتح ") : m.l("Show ", "عرض ")
+    return Button {
+      if folder { open(item) } else { show(item) }
+    } label: {
+      block(
+        title, amount, app: item.path.hasSuffix(".app") ? item.path : nil, share: share,
+        rank: rank, folder: folder, over: hovered == item.path)
+    }.buttonStyle(.plain).onHover { hovered = $0 ? item.path : nil }
+      .help(String("\(title) · \(amount)"))
+      .accessibilityLabel(String("\(action)\(title), \(amount)"))
   }
   // One hue. The block's area carries the size; the shade only repeats its rank.
   func block(
@@ -204,6 +208,10 @@ private struct DiskFolder: View {
     }.contentShape(Rectangle())
   }
 
+  private func percent(_ item: DiskResult.Entry) -> String {
+    let share = Double(bytes(item)) / Double(max(1, disk.total))
+    return share.formatted(.percent.precision(.fractionLength(0)).locale(m.locale))
+  }
   func row(_ item: DiskResult.Entry) -> some View {
     HStack(spacing: 12) {
       // The whole row opens the folder, so there is no small arrow to aim at.
@@ -215,10 +223,7 @@ private struct DiskFolder: View {
             .frame(width: 32, height: 32).accessibilityHidden(true)
           Text(name(item)).font(.item).lineLimit(1).truncationMode(.middle)
           Spacer(minLength: 12)
-          Text(
-            (Double(bytes(item)) / Double(max(1, disk.total))).formatted(
-              .percent.precision(.fractionLength(0)).locale(m.locale))
-          ).font(.detail).foregroundStyle(.secondary).monospacedDigit()
+          Text(percent(item)).font(.detail).foregroundStyle(.secondary).monospacedDigit()
             .frame(width: 40, alignment: .trailing)
           Text(size(item)).font(.item).monospacedDigit().frame(minWidth: 84, alignment: .trailing)
           Image(systemName: "chevron.forward").font(.system(size: 12, weight: .semibold))
@@ -227,7 +232,7 @@ private struct DiskFolder: View {
         }.contentShape(Rectangle())
       }.buttonStyle(.plain).allowsHitTesting(item.isDir == true && !m.busy)
         .accessibilityLabel(
-          (item.isDir == true ? m.l("Open ", "فتح ") : "") + name(item) + ", " + size(item))
+          "\(item.isDir == true ? m.l("Open ", "فتح ") : "")\(name(item)), \(size(item))")
       Button {
         show(item)
       } label: {

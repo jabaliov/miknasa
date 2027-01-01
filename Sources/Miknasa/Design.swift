@@ -155,18 +155,7 @@ struct PartsBar: View {
         let widths = Self.widths(shown.map { Double($0.bytes) / total }, room: room)
         HStack(spacing: 2) {
           ForEach(Array(shown.enumerated()), id: \.element.id) { i, part in
-            RoundedRectangle(cornerRadius: 5, style: .continuous).fill(part.color)
-              .opacity(part.faded ? 0.28 : 1)
-              .overlay {
-                if hovered == part.id {
-                  RoundedRectangle(cornerRadius: 5, style: .continuous).fill(.white.opacity(0.18))
-                }
-              }
-              .frame(width: widths[i])
-              .onHover { hover(part, $0) }
-              .help(part.title + " · " + m.bytes(part.bytes) + " · " + share(part))
-              .accessibilityElement()
-              .accessibilityLabel(part.title + ", " + m.bytes(part.bytes) + ", " + share(part))
+            piece(part, width: widths[i])
           }
         }.animation(still ? nil : .smooth(duration: 0.35), value: shown.map(\.bytes))
           .animation(still ? nil : .smooth(duration: 0.25), value: shown.map(\.faded))
@@ -174,17 +163,34 @@ struct PartsBar: View {
       if legend {
         Flow(spacing: 16) {
           ForEach(shown) { part in
-            HStack(spacing: 6) {
-              RoundedRectangle(cornerRadius: 3).fill(part.color).opacity(part.faded ? 0.28 : 1)
-                .frame(width: 10, height: 10)
-              Text(part.title).foregroundStyle(hovered == part.id ? .primary : .secondary)
-              Text(m.bytes(part.bytes)).foregroundStyle(.primary)
-            }.font(.detail).opacity(hovered == nil || hovered == part.id ? 1 : 0.45)
-              .onHover { hover(part, $0) }
+            name(part)
           }
         }.accessibilityHidden(true)
       }
     }
+  }
+  // Small functions: Xcode 26 cannot check the whole bar as one expression.
+  private func piece(_ part: Part, width: CGFloat) -> some View {
+    let shape = RoundedRectangle(cornerRadius: 5, style: .continuous)
+    let size = m.bytes(part.bytes)
+    let portion = share(part)
+    return shape.fill(part.color).opacity(part.faded ? 0.28 : 1)
+      .overlay { if hovered == part.id { shape.fill(.white.opacity(0.18)) } }
+      .frame(width: width)
+      .onHover { hover(part, $0) }
+      .help(String("\(part.title) · \(size) · \(portion)"))
+      .accessibilityElement()
+      .accessibilityLabel(String("\(part.title), \(size), \(portion)"))
+  }
+  private func name(_ part: Part) -> some View {
+    let pointed = hovered == part.id
+    return HStack(spacing: 6) {
+      RoundedRectangle(cornerRadius: 3).fill(part.color).opacity(part.faded ? 0.28 : 1)
+        .frame(width: 10, height: 10)
+      Text(part.title).foregroundStyle(pointed ? .primary : .secondary)
+      Text(m.bytes(part.bytes)).foregroundStyle(.primary)
+    }.font(.detail).opacity(hovered == nil || pointed ? 1 : 0.45)
+      .onHover { hover(part, $0) }
   }
   nonisolated static func widths(_ shares: [Double], room: CGFloat, least: CGFloat = 5) -> [CGFloat]
   {
