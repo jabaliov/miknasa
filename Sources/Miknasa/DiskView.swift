@@ -232,7 +232,8 @@ private struct DiskFolder: View {
         }.contentShape(Rectangle())
       }.buttonStyle(.plain).allowsHitTesting(item.isDir == true && !m.busy)
         .accessibilityLabel(
-          "\(item.isDir == true ? m.l("Open ", "فتح ") : "")\(name(item)), \(size(item))")
+          String(
+            "\(item.isDir == true ? m.l("Open ", "فتح ") : "")\(name(item)), \(size(item))"))
       Button {
         show(item)
       } label: {
