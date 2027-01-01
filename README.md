@@ -51,7 +51,7 @@ and everything goes to the Trash, so you can change your mind.
 
 ### Find extra copies
 
-Choose a folder and what to look for: identical files, similar photos, or large files. **Clean Extra Copies** picks the repeats for you and keeps one.
+Choose a folder and what to look for: identical files, similar photos, or large files. **Clean Extra Copies** picks the repeats for you and keeps one. Files inside software projects are left out, because a project may need both copies.
 
 <div align="center">
 <img src="Site/en-copies.png" width="760" alt="Three identical sample files in Downloads, with a button that cleans the two extra copies">

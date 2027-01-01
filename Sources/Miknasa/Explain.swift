@@ -163,8 +163,8 @@ extension Tool {
       switch self {
       case .dup:
         (
-          "Compares the contents, not the names. Two files are listed only when every byte matches.",
-          "يقارن المحتوى لا الأسماء. لا يُعرض ملفان إلا إذا تطابق محتواهما تمامًا."
+          "Compares the contents, not the names. Two files are listed only when every byte matches. Software projects and Windows programs are left out, because they may need both copies.",
+          "يقارن المحتوى لا الأسماء. لا يُعرض ملفان إلا إذا تطابق محتواهما تمامًا. ولا تظهر ملفات المشاريع البرمجية وبرامج ويندوز، لأنها قد تحتاج إلى النسختين."
         )
       case .image:
         (
@@ -183,8 +183,8 @@ extension Tool {
         )
       case .broken:
         (
-          "Files that look damaged. Try opening one before you remove it.",
-          "ملفات تبدو تالفة. جرّب فتحها قبل حذفها."
+          "Czkawka looks for damaged files, then Miknasa tries to open each one with the Mac’s own tools. Only files that did not open are listed. Another app may still open one.",
+          "يبحث Czkawka عن الملفات التالفة، ثم تجرّب مِكْنسَة فتح كل ملف بأدوات macOS نفسها. لا يظهر إلا ما لم يُفتح. وقد يفتحه تطبيق آخر."
         )
       case .video:
         (

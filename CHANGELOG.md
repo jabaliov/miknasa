@@ -1,5 +1,11 @@
 # Changes
 
+## 0.8.1
+
+- Fixed: Broken files listed many files that open normally. Each one is now tried with the Mac's own tools, and only those that did not open are listed, with the reason.
+- Searches for identical files and similar photos leave out software projects and Windows programs, because they may need the same file in two places. The list says how many were left out. To search one, choose its folder.
+- Fixed: folder searches skipped ordinary folders named App, Bundle, Framework or Plugin.
+
 ## 0.8.0
 
 - See how much you cleaned with Miknasa, and how many items went. Only what was deleted from the Trash for good is counted. A file you put back is not. The total shows after you empty the Trash and at the top of History.

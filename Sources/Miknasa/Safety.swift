@@ -37,6 +37,8 @@ struct Scan: Codable, Sendable {
   var files = [Candidate]()
   // Suggestions the safety policy refused. They are counted, never offered.
   var skipped = 0
+  // Software projects whose copies were left out. Not saved, like the source.
+  var projects = 0
   struct Issue: Hashable, Codable, Sendable {
     enum Reason: String, Codable, Sendable { case permission, link, limit, read }
     let root: Candidate.Kind
@@ -154,8 +156,7 @@ struct FilePolicy: Sendable {
     ]
     return !path.dropFirst(scope.path.count + 1).split(separator: "/").contains {
       $0.hasPrefix(".") || ["node_modules", "Mobile Documents", "Backups.backupdb"].contains($0)
-        || packages.contains(
-          ($0 as Substring).split(separator: ".").last.map { $0.lowercased() } ?? "")
+        || packages.contains((String($0) as NSString).pathExtension.lowercased())
     }
   }
   private func isEmptyTree(_ path: String) -> Bool {
@@ -224,6 +225,12 @@ struct FilePolicy: Sendable {
       return true
     }
     if kind.keepsOne {
+      if let scope {
+        var projects = Projects(scope: scope, home: home)
+        let groups = Dictionary(grouping: scan.files, by: \.group)
+        scan.files.removeAll { groups[$0.group]!.count > 1 && projects.hold($0.url) }
+        scan.projects = projects.found.count
+      }
       let groups = Dictionary(grouping: scan.files, by: \.group)
       scan.files.removeAll { groups[$0.group]!.count < 2 }
     }

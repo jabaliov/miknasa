@@ -20,7 +20,7 @@ The copied text contains the app's current location. Copy it again if you move t
 | `status` | Disk space, engines, permission state | No |
 | `quick_scan` | The built-in part of a scan, without Mole | No |
 | `deep_scan` | Mole's cleanup list, by section. Takes minutes | No |
-| `find_files` | Czkawka search of one folder: duplicates, similar images or videos, large, empty folders, broken | No |
+| `find_files` | Czkawka search of one folder: duplicates, similar images or videos, large, empty folders, broken. Broken files are tried with macOS first, and `group` gives the reason: empty, webPage or unreadable | No |
 | `analyze_folder` | Sizes of the items in a folder | No |
 | `get_results` | Progress, then items with paging, group and text filters | No |
 | `cancel_scan` | Stops a scan and its engine | No |

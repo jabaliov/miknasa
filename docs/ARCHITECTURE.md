@@ -23,6 +23,8 @@
 | MCPServer.swift | Protocol, background scans and assistant tools |
 | Tools.swift | Read-only arguments and reports |
 | Buckets.swift | Plain-language categories, and which ones may be recommended |
+| Damage.swift | Tries each file Czkawka calls broken with the Mac's own readers, and keeps only those that fail |
+| Projects.swift | Recognizes software projects, whose copies are left out |
 | Keep.swift | The last scan, the files moved to the Trash, the total cleaned, and bringing an older list up to date |
 | Share.swift | The total cleaned, and the share window with its QR code and message |
 | Model.swift | State of both result lists and of the running job |
@@ -37,6 +39,7 @@
 - A suggestion is not permission. Engine output becomes a candidate only from a documented structured file, and only if the policy accepts its exact path. Screen text is never parsed for paths.
 - Cleanup accepts disposable areas inside the home folder. Documents, credentials, other users, system locations, links and hard links are refused and counted for the user.
 - Folder searches stay inside the chosen folder and skip Library, hidden folders, app bundles and media libraries.
+- Searches for copies also leave out software projects found below the chosen folder, known by markers such as .git or package.json, and Windows programs (drive_c, steamapps). The home folder and its standard folders never count as one.
 - Duplicate and similar groups keep at least one copy. Exact duplicates are compared byte by byte with a kept copy before moving.
 - An item counts as cleaned, at its full size, only when a moved item no longer exists on its disk. An item that left the Trash but still has its file number was put back. An unconnected disk is not counted yet. Each item is counted once, under a file lock.
 - Engines run with argument arrays. Cancelling stops the whole process tree.

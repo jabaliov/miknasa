@@ -153,6 +153,10 @@ struct Miknasa: App {
         model.folder = Model.home
         model.search(.dup)
         proceed()
+      case "broken":
+        model.folder = Model.home
+        model.search(.broken)
+        proceed()
       case "copiesMoved":
         // Searches the samples, previews a copy that stays, then moves the extra ones.
         guard Sandbox.folder != nil else { break }

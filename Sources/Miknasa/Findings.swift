@@ -133,6 +133,7 @@ extension Tool {
         }
       } catch Failure.timeout { throw Failure.timeout(folder: folder != nil) }
       var scan = try policy.review(suggestions, kind: kind, scope: scope)
+      if self == .broken { scan.files = try Damage.confirmed(scan.files) }
       scan.source = .engine(self, scope)
       return scan
     }

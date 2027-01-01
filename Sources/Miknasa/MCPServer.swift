@@ -386,7 +386,8 @@ actor MCPServer {
     var value: [String: Any] = [
       "scan_id": id, "title": job.title, "state": "done", "count": files.count,
       "bytes": files.reduce(UInt64(0)) { $0 + $1.bytes }, "offset": offset,
-      "protected_not_listed": scan.skipped, "incomplete": scan.incomplete,
+      "protected_not_listed": scan.skipped, "projects_left_out": scan.projects,
+      "incomplete": scan.incomplete,
       "items": files.dropFirst(offset).prefix(limit).map(describe),
     ]
     if scan.files.contains(where: { $0.kind == .cleanup }) {

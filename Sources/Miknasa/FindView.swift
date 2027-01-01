@@ -130,6 +130,13 @@ struct FindView: View {
 }
 
 extension Model {
+  func leftOut(_ scan: Scan?) -> String? {
+    guard let count = scan?.projects, count > 0 else { return nil }
+    return l(
+      "Projects and programs left out: \(number(count)). They may need both copies. To search one, choose its folder.",
+      "مشاريع وبرامج لم تُعرض ملفاتها: \(number(count)). قد تحتاج إلى النسختين. للبحث في أحدها اختر مجلده."
+    )
+  }
   func about(_ tool: Tool) -> String {
     switch tool {
     case .dup:
@@ -143,7 +150,7 @@ extension Model {
     case .big:
       l("The files that take the most space.", "الملفات التي تأخذ أكبر مساحة.")
     case .empty: l("Folders with nothing inside.", "مجلدات لا تحتوي على شيء.")
-    case .broken: l("Files that may no longer open.", "ملفات قد لا تُفتح.")
+    case .broken: l("Files this Mac could not open.", "ملفات لم يستطع جهازك فتحها.")
     default: l("Needs FFmpeg on this Mac.", "يحتاج إلى وجود FFmpeg على الجهاز.")
     }
   }
@@ -157,7 +164,8 @@ struct FoundFiles: View {
         Welcome(
           symbol: "checkmark", color: .green6, title: m.l("Nothing found", "لم نجد شيئًا"),
           text: m.blocked.isEmpty
-            ? m.l("Try another folder or another search.", "جرّب مجلدًا آخر أو بحثًا آخر.")
+            ? m.leftOut(scan)
+              ?? m.l("Try another folder or another search.", "جرّب مجلدًا آخر أو بحثًا آخر.")
             : m.l(
               "But macOS did not let Miknasa open \(m.names(m.blocked)).",
               "لكن macOS لم يسمح لمِكْنسَة بفتح \(m.names(m.blocked)).")
@@ -227,6 +235,10 @@ struct FileList: View {
         )
         .foregroundStyle(.secondary).monospacedDigit()
       }.listRowSeparator(.hidden)
+      if cleans, let text = m.leftOut(results.scan) {
+        Label(text, systemImage: "folder.badge.gearshape").font(.detail)
+          .foregroundStyle(.secondary).listRowSeparator(.hidden)
+      }
       ForEach(groups) { group in
         if group.id.isEmpty {
           ForEach(group.files) { row($0, group) }
@@ -310,7 +322,8 @@ struct FileList: View {
           VStack(alignment: .leading, spacing: 2) {
             Text(app.map(AppNames.name) ?? file.url.lastPathComponent).font(.item).lineLimit(1)
               .truncationMode(.middle)
-            Text("\u{2068}" + place(file, named: app != nil) + "\u{2069}").font(.detail)
+            Text(reason(file) + "\u{2068}" + place(file, named: app != nil) + "\u{2069}")
+              .font(.detail)
               .foregroundStyle(.secondary)
               .lineLimit(1).truncationMode(.middle)
           }
@@ -338,6 +351,14 @@ struct FileList: View {
           NSWorkspace.shared.activateFileViewerSelecting([file.url])
         }
       }
+  }
+  func reason(_ file: Candidate) -> String {
+    guard file.kind == .broken, let damage = Damage(rawValue: file.group) else { return "" }
+    return switch damage {
+    case .empty: m.l("Empty · ", "فارغ · ")
+    case .webPage: m.l("A web page, not the real file · ", "صفحة ويب وليس الملف نفسه · ")
+    case .unreadable: m.l("Did not open · ", "لم يُفتح · ")
+    }
   }
   func place(_ file: Candidate, named: Bool) -> String {
     let folder = (named ? file.url : file.url.deletingLastPathComponent()).path
