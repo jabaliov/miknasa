@@ -427,20 +427,27 @@ struct GeneralSettings: View {
   let m: Model
   @AppStorage("language") private var language = "system"
   @State private var restart = false
+  // Asks only for a choice made here. The sidebar has its own question.
+  var choice: Binding<String> {
+    Binding(
+      get: { language },
+      set: {
+        language = $0
+        restart = AppLanguage.wantsArabic($0) != m.ar
+      })
+  }
   var version: String {
     let info = Bundle.main.infoDictionary
-    return (info?["CFBundleShortVersionString"] as? String ?? "0.6.0") + " ("
-      + (info?["CFBundleVersion"] as? String ?? "6") + ")"
+    return (info?["CFBundleShortVersionString"] as? String ?? "0.7.0") + " ("
+      + (info?["CFBundleVersion"] as? String ?? "7") + ")"
   }
   var body: some View {
     Form {
       Section {
-        Picker(m.l("Language", "اللغة"), selection: $language) {
+        Picker(m.l("Language", "اللغة"), selection: choice) {
           Text(m.l("Same as Mac", "لغة الجهاز")).tag("system")
           Text("English").tag("en")
           Text("العربية").tag("ar")
-        }.onChange(of: language) { _, choice in
-          restart = AppLanguage.wantsArabic(choice) != m.ar
         }
       }
       Section {
@@ -484,18 +491,14 @@ struct GeneralSettings: View {
         isPresented: $restart
       ) {
         Button(m.l("Restart", "إعادة التشغيل")) {
-          AppLanguage.restart {
-            m.notice = m.l(
-              "Could not restart. Quit and reopen Miknasa.",
-              "تعذرت إعادة التشغيل. أغلق مِكْنسَة وافتحها من جديد.")
-          }
+          m.reopen()
         }.disabled(m.busy)
         Button(m.l("Later", "لاحقًا"), role: .cancel) {}
       } message: {
         Text(
           m.l(
-            "You will need to scan again. Choose Later to switch the next time you open it.",
-            "ستحتاج إلى إعادة الفحص. إذا اخترت «لاحقًا» تتغير اللغة عند الفتح القادم."))
+            "Your last scan stays. Choose Later to switch the next time you open it.",
+            "يبقى آخر فحص كما هو. إذا اخترت «لاحقًا» تتغير اللغة عند الفتح القادم."))
       }
   }
 }

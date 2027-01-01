@@ -175,7 +175,7 @@ enum Engine: String, CaseIterable, Identifiable, Sendable {
   // The QA bundle keeps sample files, engines and lists beside itself.
   enum Sandbox {
     static let folder: URL? =
-      Bundle.main.bundleIdentifier == "io.github.jabaliov.Miknasa.qa04"
+      Bundle.main.bundleIdentifier?.hasPrefix("io.github.jabaliov.Miknasa.qa") == true
       ? Bundle.main.bundleURL.deletingLastPathComponent() : nil
   }
 #endif

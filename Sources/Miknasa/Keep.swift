@@ -1,0 +1,142 @@
+import Foundation
+
+// What Miknasa keeps between two openings: the last scan, and which files it moved to the
+// Trash. Both hold file names, so they stay in a private folder on this Mac.
+enum Keep {
+  static let soon: TimeInterval = 86_400
+  static let limit: TimeInterval = 7 * 86_400
+  static var folder: URL { Engine.mole.root.deletingLastPathComponent() }
+  static func read<T: Decodable>(_ type: T.Type, _ name: String, in folder: URL) -> T? {
+    guard let data = try? Data(contentsOf: folder.appendingPathComponent(name)) else { return nil }
+    return try? JSONDecoder().decode(type, from: data)
+  }
+  static func write(_ value: some Encodable, _ name: String, in folder: URL) {
+    guard let data = try? JSONEncoder().encode(value) else { return }
+    let file = folder.appendingPathComponent(name)
+    try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    try? data.write(to: file, options: .atomic)
+    try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
+  }
+}
+
+// The last clean up scan. A saved list is never permission: every item is checked again
+// before it is confirmed, and once more before it moves.
+enum LastScan {
+  static let name = "LastScan.json"
+  static func save(_ scan: Scan?, in folder: URL = Keep.folder) {
+    if let scan, !scan.files.isEmpty {
+      Keep.write(scan, name, in: folder)
+    } else {
+      try? FileManager.default.removeItem(at: folder.appendingPathComponent(name))
+    }
+  }
+  static func load(in folder: URL = Keep.folder, now: Date = Date()) -> Scan? {
+    guard var scan = Keep.read(Scan.self, name, in: folder) else { return nil }
+    let age = now.timeIntervalSince(scan.date)
+    guard age < Keep.limit, age > -60 else {
+      save(nil, in: folder)
+      return nil
+    }
+    scan.files.removeAll { $0.kind != .cleanup && !Candidate.Kind.quick.contains($0.kind) }
+    return scan.files.isEmpty ? nil : scan
+  }
+}
+
+// What is still in the Trash. macOS lets an app read inside the Trash only with Full Disk
+// Access. Without it, the number of items and the files Miknasa moved itself are still known.
+struct TrashBin: Equatable, Sendable {
+  struct Moved: Codable, Equatable, Sendable {
+    let path: String
+    let inode, bytes: UInt64
+  }
+  var count = 0
+  var bytes: UInt64 = 0
+  // False when `bytes` covers only what Miknasa moved.
+  var whole = false
+  var ours: UInt64 = 0
+
+  static let name = "Trashed.json"
+  static var folder: URL {
+    #if DEBUG
+      if let sandbox = Sandbox.folder { return sandbox.appendingPathComponent("Trash") }
+    #endif
+    return FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".Trash")
+  }
+  static func item(_ path: String) -> stat? {
+    var s = stat()
+    return lstat(path, &s) == 0 ? s : nil
+  }
+
+  // Worth a reminder: a size that matters, many items, or any item on a nearly full disk.
+  func matters(full: Bool) -> Bool {
+    bytes >= 1_000_000 || !whole && count >= (full ? 1 : 20)
+  }
+
+  // Moves one item and says where it went, so its space can be followed until it is returned.
+  static func move(_ url: URL) throws -> URL? {
+    #if DEBUG
+      if Sandbox.folder != nil {
+        let place = folder.appendingPathComponent(UUID().uuidString + " " + url.lastPathComponent)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try FileManager.default.moveItem(at: url, to: place)
+        return place
+      }
+    #endif
+    var place: NSURL?
+    try FileManager.default.trashItem(at: url, resultingItemURL: &place)
+    return place as URL?
+  }
+  static func remember(_ places: [(URL, UInt64)], in folder: URL = Keep.folder) {
+    let new = places.compactMap { url, bytes in
+      item(url.path).map { Moved(path: url.path, inode: $0.st_ino, bytes: bytes) }
+    }
+    guard !new.isEmpty else { return }
+    Keep.write(left(in: folder) + new, name, in: folder)
+  }
+  static func left(in folder: URL = Keep.folder) -> [Moved] {
+    (Keep.read([Moved].self, name, in: folder) ?? []).filter { item($0.path)?.st_ino == $0.inode }
+  }
+  static func look(_ trash: URL = TrashBin.folder, kept: URL = Keep.folder) -> TrashBin {
+    var bin = TrashBin()
+    bin.ours = left(in: kept).reduce(0) { $0 + $1.bytes }
+    bin.bytes = bin.ours
+    if bin.ours == 0 {
+      try? FileManager.default.removeItem(at: kept.appendingPathComponent(name))
+    }
+    // A folder has one link for itself, one for its parent and, on APFS, one for each item.
+    if let s = item(trash.path) {
+      let hidden = item(trash.path + "/.DS_Store") == nil ? 0 : 1
+      bin.count = max(0, Int(s.st_nlink) - 2 - hidden)
+    }
+    guard let names = try? FileManager.default.contentsOfDirectory(atPath: trash.path) else {
+      return bin
+    }
+    bin.whole = true
+    bin.count = names.count { $0 != ".DS_Store" }
+    var size: UInt64 = 0
+    let keys: Set<URLResourceKey> = [.totalFileAllocatedSizeKey]
+    let walker = FileManager.default.enumerator(
+      at: trash, includingPropertiesForKeys: Array(keys), options: [],
+      errorHandler: { _, _ in true }
+    )
+    while let url = walker?.nextObject() as? URL {
+      if Task.isCancelled { break }
+      size += UInt64((try? url.resourceValues(forKeys: keys))?.totalFileAllocatedSize ?? 0)
+    }
+    // Files from another disk sit in that disk's own Trash.
+    bin.bytes = max(size, bin.ours)
+    return bin
+  }
+}
+
+extension FilePolicy {
+  // Brings a list from an earlier scan up to date before it is shown for approval. Caches and
+  // logs change all the time, so they are listed as they are now. Anything else that changed,
+  // and anything gone or no longer allowed, is left out.
+  func ready(_ plan: [Candidate]) -> [Candidate] {
+    plan.compactMap { file in
+      guard let now = current(file) else { return nil }
+      return now == file || file.bucket.recommended && now.isFolder == file.isFolder ? now : nil
+    }
+  }
+}

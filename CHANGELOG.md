@@ -1,5 +1,12 @@
 # Changes
 
+## 0.7.0
+
+- Your last clean up scan stays for a week, even after you quit, so you can clean part of it now and the rest later. After one day a card suggests a new scan. Canceling a new scan keeps the earlier results.
+- A reminder shows what is still waiting in the Trash, on the first page and with the results. The finished page notices when you empty it.
+- Settings and the other language are always at the bottom of the sidebar.
+- A cache that changed since the scan no longer stops the whole clean up. The list is brought up to date before you confirm, and says how many items were left out.
+
 ## 0.6.0
 
 First public release.

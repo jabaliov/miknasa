@@ -100,6 +100,12 @@ extension Page {
               "Files go to the Trash. The space returns when you empty it.",
               "تنتقل الملفات إلى السلة. تعود المساحة عند إفراغها."
             )),
+          line(
+            "clock", ("Take your time", "خذ وقتك"),
+            (
+              "The list waits here for a week, even if you quit.",
+              "تبقى القائمة هنا أسبوعًا، حتى لو أغلقت التطبيق."
+            )),
         ]
       case .find:
         [

@@ -202,6 +202,7 @@ struct ReviewFilter {
       UserDefaults.standard.set(excluded, forKey: "exclude")
       clean.show(nil)
       find.show(nil)
+      LastScan.save(nil)
     }
   }
   nonisolated static func userFolder(_ name: String) -> URL { home.appendingPathComponent(name) }
@@ -218,6 +219,87 @@ struct ReviewFilter {
       excluded: excluded.map { URL(fileURLWithPath: $0) })
   }
   var space: [UInt64] = []
+  var full: Double {
+    space.count == 2 && space[0] > 0 ? 1 - Double(space[1]) / Double(space[0]) : 0
+  }
+  var bin = TrashBin()
+  var binWaits: Bool { bin.matters(full: full > 0.9) }
+  // Everything from the last clean up left the Trash for good, so its space is back.
+  private(set) var emptied = false
+  private var looking: Task<Void, Never>?
+  func lookInTrash() {
+    looking?.cancel()
+    let moved = clean.finished?.moved ?? []
+    looking = Task {
+      let (bin, back) = await Task.detached(priority: .utility) {
+        // Put back by hand is not the same as emptied.
+        (TrashBin.look(), moved.contains { TrashBin.item($0.url.path)?.st_ino == $0.inode })
+      }.value
+      guard !Task.isCancelled else { return }
+      self.bin = bin
+      emptied = !moved.isEmpty && bin.ours == 0 && bin.count == 0 && !back
+    }
+  }
+  func reopen() {
+    AppLanguage.restart {
+      self.notice = self.l(
+        "Could not restart. Quit and reopen Miknasa.",
+        "تعذرت إعادة التشغيل. أغلق مِكْنسَة وافتحها من جديد.")
+    }
+  }
+  func openTrash() { NSWorkspace.shared.open(TrashBin.folder) }
+
+  // MARK: The last scan
+
+  // Results wait for the person, even after the app was closed.
+  func restore() {
+    guard clean.scan == nil, !busy, let saved = LastScan.load() else { return }
+    clean.show(allowed(saved))
+  }
+  func forgetOldScan() {
+    guard !busy, clean.finished == nil, let scan = clean.scan,
+      Date().timeIntervalSince(scan.date) >= Keep.limit
+    else { return }
+    path = []
+    clean.show(nil)
+    LastScan.save(nil)
+  }
+  var lastScan: Date? { history.first { ["scan", "deep"].contains($0.event) }?.date }
+  func ago(_ date: Date) -> String {
+    let passed = Date().timeIntervalSince(date)
+    if passed < 60 { return l("just now", "الآن") }
+    let style = Date.RelativeFormatStyle(
+      presentation: .named, unitsStyle: .wide, locale: locale)
+    return date.formatted(style)
+  }
+  // How long a scan takes here, for a sentence.
+  var scanTime: String {
+    usualScan >= 60
+      ? l("about ", "نحو ") + minutes(Int((usualScan / 60).rounded(.up)))
+      : usualScan > 0 ? l("less than a minute", "أقل من دقيقة") : l("a few minutes", "بضع دقائق")
+  }
+  // Brings the chosen files up to date, then hands them over for approval.
+  func prepare(_ files: [Candidate], then show: @escaping (TrashPlan) -> Void) {
+    let policy = policy
+    Task {
+      let ready = await Task.detached(priority: .userInitiated) { policy.ready(files) }.value
+      let now = Dictionary(uniqueKeysWithValues: ready.map { ($0.id, $0) })
+      let left = Set(files.map(\.id)).subtracting(now.keys)
+      if ready != files, var scan = clean.scan {
+        scan.files = scan.files.compactMap { left.contains($0.id) ? nil : now[$0.id] ?? $0 }
+        clean.scan = scan
+        clean.selection.subtract(left)
+        LastScan.save(scan)
+      }
+      if ready.isEmpty {
+        notice = l(
+          "These files are gone or changed since the scan. Scan again to see what is there now.",
+          "لم تعد هذه الملفات موجودة أو تغيّرت بعد الفحص. افحص من جديد لترى الموجود الآن.")
+      } else {
+        show(TrashPlan(files: ready, left: left.count))
+      }
+    }
+  }
   var job: Task<Void, Never>?
   var ar = AppLanguage.arabic
   func l(_ en: String, _ arabic: String) -> String { ar ? arabic : en }
@@ -232,6 +314,8 @@ struct ReviewFilter {
     )
     .volumeAvailableCapacityForImportantUsage
     space = [values[0], available.flatMap { $0 > 0 ? UInt64($0) : nil } ?? values[1]]
+    lookInTrash()
+    forgetOldScan()
   }
   func record(_ event: String, _ value: String, bytes: UInt64? = nil) {
     history = Activity.add(event, value, bytes: bytes)
@@ -367,7 +451,8 @@ struct ReviewFilter {
     guard !busy else { return }
     again = { self.scanMac(download: download) }
     page = .clean
-    clean.show(nil)
+    // The earlier results stay until new ones are ready, in case this scan is canceled.
+    clean.finished = nil
     let policy = policy
     let useMole = moleReady || needsDownload && download
     let release = updates[.mole] ?? Engine.mole.pinned
@@ -419,6 +504,7 @@ struct ReviewFilter {
         UserDefaults.standard.set(Date().timeIntervalSince(self.started), forKey: "scanSeconds")
       }
       self.clean.show(self.allowed(result))
+      LastScan.save(self.clean.scan)
       self.record(
         result.basic == nil ? "deep" : "scan", String(result.files.count), bytes: result.total)
     }
@@ -446,8 +532,11 @@ struct ReviewFilter {
     let total = Double(max(plan.count, 1))
     run(on: page, cancel: false) {
       var done = 0.0
+      let sizes = Dictionary(uniqueKeysWithValues: plan.map { ($0.url, $0.bytes) })
+      var places: [(URL, UInt64)] = []
+      defer { TrashBin.remember(places) }
       return try policy.apply(plan, listed: listed) {
-        try FileManager.default.trashItem(at: $0, resultingItemURL: nil)
+        if let place = try TrashBin.move($0) { places.append((place, sizes[$0] ?? 0)) }
         done += 1
         let part = done / total
         if Int(done) % 20 == 0 {
@@ -476,6 +565,8 @@ struct ReviewFilter {
       count: moved.count, bytes: bytes,
       failed: outcome.failed.map { $0.file.url.lastPathComponent + " · " + reason($0.reason) },
       moved: outcome.moved)
+    emptied = false
+    if results === clean { LastScan.save(results.scan) }
     if outcome.failed.contains(where: { $0.reason == .permission }) {
       Task { await recheck(all: true) }
     }

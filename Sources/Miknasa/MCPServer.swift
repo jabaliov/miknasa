@@ -20,7 +20,7 @@ actor MCPServer {
 
   let policy: FilePolicy
   let wait: TimeInterval
-  let trash: @Sendable (URL) throws -> Void
+  let trash: @Sendable (URL) throws -> URL?
   let mayTrash: @Sendable () -> Bool
   private var jobs: [String: Job] = [:]
   private var order: [String] = []
@@ -29,9 +29,7 @@ actor MCPServer {
   init(
     policy: FilePolicy, wait: TimeInterval = 20,
     mayTrash: @escaping @Sendable () -> Bool = { MCPServer.mayTrash },
-    trash: @escaping @Sendable (URL) throws -> Void = {
-      try FileManager.default.trashItem(at: $0, resultingItemURL: nil)
-    }
+    trash: @escaping @Sendable (URL) throws -> URL? = { try TrashBin.move($0) }
   ) {
     self.policy = policy
     self.wait = wait
@@ -439,7 +437,12 @@ actor MCPServer {
     let policy = policy
     let trash = trash
     let outcome = try await Self.offload {
-      try policy.apply(plan, listed: scan.files, move: trash)
+      let sizes = Dictionary(uniqueKeysWithValues: plan.map { ($0.url, $0.bytes) })
+      var places: [(URL, UInt64)] = []
+      defer { TrashBin.remember(places) }
+      return try policy.apply(plan, listed: scan.files) {
+        if let place = try trash($0) { places.append((place, sizes[$0] ?? 0)) }
+      }
     }
     let moved = Set(outcome.moved.map(\.id))
     var left = scan

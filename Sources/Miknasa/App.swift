@@ -38,7 +38,12 @@ enum AppLanguage {
       _, error in
       let launched = error == nil
       Task { @MainActor in
-        if launched { NSApp.terminate(nil) } else { failed() }
+        guard launched else { return failed() }
+        // An open question or sheet would keep this copy running beside the new one.
+        for window in NSApp.windows {
+          if let sheet = window.attachedSheet { window.endSheet(sheet) }
+        }
+        NSApp.terminate(nil)
       }
     }
   }
@@ -152,6 +157,24 @@ struct Miknasa: App {
         let files = model.clean.groups.filter(\.bucket.recommended).flatMap(\.files)
         model.clean.finished = .init(
           count: files.count, bytes: files.reduce(0) { $0 + $1.bytes }, failed: [], moved: files)
+        try? await Task.sleep(for: .seconds(1))
+      case "moved":
+        // Really moves the recommended samples, into the sample Trash only.
+        guard Sandbox.folder != nil else { break }
+        model.prepare(model.clean.groups.filter(\.bucket.recommended).flatMap(\.files)) {
+          model.submit($0.files, from: model.clean)
+        }
+        try? await Task.sleep(for: .seconds(2))
+        if ProcessInfo.processInfo.environment["MIKNASA_THEN"] == "left" {
+          model.clean.finished = nil
+        }
+        if ProcessInfo.processInfo.environment["MIKNASA_THEN"] == "emptied" {
+          try? FileManager.default.removeItem(at: TrashBin.folder)
+          model.refresh()
+        }
+        try? await Task.sleep(for: .seconds(1))
+      case "old":
+        model.clean.scan?.date = Date() - 3 * 86_400
         try? await Task.sleep(for: .seconds(1))
       case "chosen": model.clean.selection = Set(model.clean.groups.last?.files.map(\.id) ?? [])
       default: break

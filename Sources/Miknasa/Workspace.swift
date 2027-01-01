@@ -36,7 +36,8 @@ struct Workspace: View {
           ForEach([Page.clean, .find, .disk]) { row($0) }
         }
         Section(m.l("More", "المزيد")) { ForEach([Page.history, .tools]) { row($0) } }
-      }.navigationSplitViewColumnWidth(min: 236, ideal: 244, max: 300)
+      }.safeAreaInset(edge: .bottom, spacing: 0) { SidebarFooter(m: m) }
+        .navigationSplitViewColumnWidth(min: 236, ideal: 244, max: 300)
     } detail: {
       NavigationStack(path: $m.path) {
         Group {
@@ -57,6 +58,7 @@ struct Workspace: View {
       }
     }
     .onAppear {
+      m.restore()
       m.refresh()
       #if DEBUG
         if let raw = ProcessInfo.processInfo.environment["MIKNASA_PAGE"], let n = Int(raw) {
@@ -103,6 +105,46 @@ struct Workspace: View {
     case .tools: ToolsView(m: m)
     case .history: HistoryView(m: m)
     }
+  }
+}
+
+// Settings and the other language, always in sight. The language is written in its own script,
+// so a person who cannot read the current one still finds it.
+struct SidebarFooter: View {
+  let m: Model
+  @State private var switching = false
+  @AppStorage("language") private var language = "system"
+  var body: some View {
+    HStack(spacing: 8) {
+      SettingsLink {
+        Label(m.l("Settings", "الإعدادات"), systemImage: "gearshape")
+          .padding(.vertical, 6).contentShape(Rectangle())
+      }.help(m.l("Settings (⌘,)", "الإعدادات (⌘,)"))
+      Spacer(minLength: 8)
+      Button {
+        switching = true
+      } label: {
+        Label(m.ar ? "English" : "العربية", systemImage: "globe")
+          .padding(.vertical, 6).contentShape(Rectangle())
+      }.disabled(m.busy).help(m.ar ? "Use Miknasa in English" : "استخدم مِكْنسَة بالعربية")
+    }.buttonStyle(.plain)
+      .padding(.horizontal, 18).padding(.vertical, 8)
+      .overlay(alignment: .top) { Divider() }
+      .alert(
+        m.ar ? "استخدام مِكْنسَة بالإنجليزية؟" : "Use Miknasa in Arabic?", isPresented: $switching
+      ) {
+        Button(m.ar ? "English" : "العربية") {
+          language = m.ar ? "en" : "ar"
+          m.reopen()
+        }
+        Button(m.l("Cancel", "إلغاء"), role: .cancel) {}
+      } message: {
+        // In the language being offered, for the person who is looking for it.
+        Text(
+          m.ar
+            ? "Miknasa will close and reopen in English. Your last scan stays."
+            : "ستُغلق مِكْنسَة وتُفتح من جديد بالعربية. يبقى آخر فحص كما هو.")
+      }
   }
 }
 

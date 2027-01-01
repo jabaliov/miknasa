@@ -1,7 +1,7 @@
 import Foundation
 
-struct Candidate: Identifiable, Hashable, Sendable {
-  enum Kind: String, Sendable, CaseIterable {
+struct Candidate: Identifiable, Hashable, Codable, Sendable {
+  enum Kind: String, Codable, Sendable, CaseIterable {
     case cache, log, installer
     // Suggested by an engine.
     case cleanup, duplicate, similar, large, emptyFolder, broken
@@ -19,24 +19,27 @@ struct Candidate: Identifiable, Hashable, Sendable {
   var id: URL { url }
 }
 
-struct Scan: Sendable {
+struct Scan: Codable, Sendable {
   enum Source: Sendable, Equatable {
     case quick
     case engine(Tool, URL?)
   }
+  // Only the running app needs the source, so it is not saved.
+  enum CodingKeys: CodingKey { case date, files, skipped, issues, basic }
+  var date = Date()
   var source = Source.quick
   var files = [Candidate]()
   // Suggestions the safety policy refused. They are counted, never offered.
   var skipped = 0
-  struct Issue: Hashable, Sendable {
-    enum Reason: Sendable { case permission, link, limit, read }
+  struct Issue: Hashable, Codable, Sendable {
+    enum Reason: String, Codable, Sendable { case permission, link, limit, read }
     let root: Candidate.Kind
     let path: String
     let reason: Reason
   }
   var issues: [Issue] = []
   // Why Mole did not take part, when it did not.
-  enum Basic: Sendable { case off, failed, offline }
+  enum Basic: String, Codable, Sendable { case off, failed, offline }
   var basic: Basic?
   var incomplete: Bool { !issues.isEmpty }
   var total: UInt64 { files.reduce(0) { $0 + $1.bytes } }

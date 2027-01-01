@@ -23,6 +23,7 @@
 | MCPServer.swift | Protocol, background scans and assistant tools |
 | Tools.swift | Read-only arguments and reports |
 | Buckets.swift | Plain-language categories, and which ones may be recommended |
+| Keep.swift | The last scan, the files moved to the Trash, and bringing an older list up to date |
 | Model.swift | State of both result lists and of the running job |
 | Workspace.swift | Window, sidebar, navigation path and progress |
 | Design.swift | Text sizes, category colors, buttons, tiles, the segmented bar, steps, empty pages and the explanation button |

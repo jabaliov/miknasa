@@ -364,7 +364,11 @@ final class MCPTests: XCTestCase {
     defer { UserDefaults.standard.set(saved, forKey: "activity2") }
     for allowed in [false, true] {
       let server = MCPServer(
-        policy: home.policy, mayTrash: { allowed }, trash: { moved.add($0.path) })
+        policy: home.policy, mayTrash: { allowed },
+        trash: {
+          moved.add($0.path)
+          return nil
+        })
       let scan = try await call(server, "quick_scan").value
       XCTAssertEqual(scan["state"] as? String, "done")
       XCTAssertEqual(scan["count"] as? Int, 1)

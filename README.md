@@ -41,6 +41,7 @@ and everything goes to the Trash, so you can change your mind.
 | 💡 **Plain explanations** | Press ⓘ to learn what a group is and what happens if you remove it |
 | 🔄 **Tools kept up to date** | New versions of Mole and Czkawka are checked and tried before they replace the old ones |
 | 🤖 **Works with assistants** | Ask Claude, or another MCP app, to scan for you |
+| 🕓 **Clean at your own pace** | Results stay for a week, and a reminder shows what still waits in the Trash |
 | 🌍 **English and Arabic** | Both complete, with a real right-to-left window |
 
 ### Recommended, or up to you
@@ -121,7 +122,7 @@ No cleaner can promise that nothing will ever go wrong, so Miknasa is careful at
 - **Nothing is selected for you.** You press, you see the list, and you confirm.
 - **Trash only.** Miknasa never deletes files for good, never empties the Trash, and never asks for your password.
 - **The tools only suggest.** When you clean up, Miknasa refuses documents, passwords, links, and system files even if a tool lists them. Your own files appear only when you search a folder for copies or large files.
-- **Everything is checked again** right before it moves. A file that changed since the scan stays.
+- **Everything is checked again** right before it moves. Caches are listed as they are when you confirm. Any other file that changed since the scan stays.
 - **Your own rules.** Add folders that Miknasa should never touch in Settings.
 
 Keep a backup, as you should anyway. **More Tools** can also open Mole in Terminal for advanced tasks. There, Mole's own rules apply and it can delete for good, so the app makes you type a word first.

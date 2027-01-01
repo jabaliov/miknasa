@@ -4,7 +4,8 @@ Miknasa has no account, no ads, no analytics, and no server.
 
 **On your Mac only**
 
-- Scan results stay in memory and are gone when you quit.
+- The last clean up scan is kept in `~/Library/Application Support/Miknasa`, so you can return to it. It holds file names and paths, only your account can read it, and it is deleted after a week, the next time you open Miknasa. Other searches stay in memory and are gone when you quit.
+- A list of what Miknasa moved to the Trash is kept in the same folder until those files leave the Trash. It is used to remind you to empty it.
 - Your settings, the folders you excluded, and a summary of your last 30 activities are saved in the app's settings file. You can clear the summaries in **History**.
 - Mole and Czkawka are kept in `~/Library/Application Support/Miknasa`. Mole also writes its own list of results in `~/.config/mole`.
 

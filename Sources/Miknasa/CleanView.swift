@@ -22,20 +22,22 @@ struct CleanView: View {
 private struct Start: View {
   let m: Model
   var free: UInt64 { m.space.count == 2 ? m.space[1] : 0 }
-  var full: Double {
-    m.space.count == 2 && m.space[0] > 0 ? 1 - Double(free) / Double(m.space[0]) : 0
-  }
   var body: some View {
     GeometryReader { area in
       ScrollView {
         VStack(spacing: 28) {
-          AccessNotice(m: m)
+          if !m.blocked.isEmpty || m.binWaits {
+            VStack(spacing: 12) {
+              AccessNotice(m: m)
+              TrashNotice(m: m)
+            }
+          }
           VStack(alignment: .leading, spacing: 18) {
             HStack(alignment: .firstTextBaseline) {
               Text(m.bytes(free)).font(.hero)
               Text(m.l("free", "متاحة")).font(.system(size: 20)).foregroundStyle(.secondary)
               Spacer()
-              if full > 0.9 {
+              if m.full > 0.9 {
                 Label(m.l("Almost full", "شبه ممتلئ"), systemImage: "exclamationmark.triangle.fill")
                   .font(.item).symbolRenderingMode(.multicolor)
               }
@@ -107,7 +109,9 @@ private struct Start: View {
       ? m.l("About ", "نحو ") + m.minutes(Int((m.usualScan / 60).rounded(.up)))
       : m.usualScan > 0
         ? m.l("Less than a minute", "أقل من دقيقة") : m.l("A few minutes", "بضع دقائق")
-    return time + " · " + m.l("Nothing moves until you approve it", "لا يُنقل أي شيء قبل موافقتك")
+    let last = m.lastScan.map { m.l("Last scan ", "آخر فحص ") + m.ago($0) + " · " } ?? ""
+    return last + time + " · "
+      + m.l("Nothing moves until you approve it", "لا يُنقل أي شيء قبل موافقتك")
   }
 }
 
@@ -119,6 +123,7 @@ private struct Found: View {
   @State private var reasons = false
   @State private var pointed: String?
   func size(_ files: [Candidate]) -> UInt64 { files.reduce(0) { $0 + $1.bytes } }
+  var old: Bool { Date().timeIntervalSince(scan.date) >= Keep.soon }
 
   var body: some View {
     page.sheet(isPresented: $reasons) { Skipped(m: m, scan: scan) }
@@ -130,6 +135,7 @@ private struct Found: View {
     // With no choice made, the button takes the recommended files. Both ask to confirm.
     let chosen = selected.isEmpty ? recommended : selected
     if scan.files.isEmpty {
+      if m.binWaits { TrashNotice(m: m).padding(.horizontal, 28).frame(maxWidth: 680) }
       Welcome(
         symbol: "checkmark", color: .green6,
         title: m.l("Nothing to clean", "لا يوجد ما يحتاج إلى تنظيف"),
@@ -151,7 +157,13 @@ private struct Found: View {
     } else {
       ScrollView {
         VStack(alignment: .leading, spacing: 24) {
-          AccessNotice(m: m)
+          if !m.blocked.isEmpty || m.binWaits || old {
+            VStack(spacing: 12) {
+              AccessNotice(m: m)
+              TrashNotice(m: m)
+              if old { OldScan(m: m, date: scan.date) }
+            }
+          }
           summary(groups, chosen, custom: !selected.isEmpty)
           section(
             m.l("Recommended", "ننصح بتنظيفه"),
@@ -187,24 +199,27 @@ private struct Found: View {
       }
       .safeAreaInset(edge: .bottom, spacing: 0) {
         ActionBar {
-          Button(m.l("Scan Again", "فحص جديد")) { results.show(nil) }.secondaryAction()
+          // An old scan already offers a new one at the top.
+          if !old {
+            Button(m.l("Scan Again", "فحص جديد")) { m.scanMac() }.secondaryAction().disabled(m.busy)
+          }
           if !selected.isEmpty {
             Button(m.l("Clear Choice", "إلغاء التحديد")) { results.selection = [] }
               .secondaryAction()
           }
         } trailing: {
           Button {
-            plan = TrashPlan(files: chosen)
+            m.prepare(chosen) { plan = $0 }
           } label: {
             Text(
-              (selected.isEmpty
+              (selected.isEmpty && !recommended.isEmpty
                 ? m.l("Clean Recommended", "نظّف الموصى به") : m.l("Clean Selected", "نظّف المحدد"))
-                + " · \u{2068}" + m.bytes(size(chosen)) + "\u{2069}"
+                + (chosen.isEmpty ? "" : " · \u{2068}" + m.bytes(size(chosen)) + "\u{2069}")
             ).fontWeight(.semibold).monospacedDigit().contentTransition(.numericText())
           }.primaryAction().keyboardShortcut(.defaultAction).disabled(chosen.isEmpty || m.busy)
         }
       }
-      .sheet(item: $plan) { ConfirmTrash(m: m, results: results, files: $0.files) }
+      .sheet(item: $plan) { ConfirmTrash(m: m, results: results, files: $0.files, left: $0.left) }
     }
   }
 
@@ -213,27 +228,35 @@ private struct Found: View {
     let bytes = size(chosen)
     let taken = Dictionary(grouping: chosen, by: \.bucket).mapValues(size)
     let free = m.space.count == 2 ? m.space[1] : 0
+    // The recommended files are already cleaned and nothing else is chosen yet.
+    let nothing = chosen.isEmpty
     return VStack(alignment: .leading, spacing: 18) {
       HStack(alignment: .firstTextBaseline, spacing: 8) {
-        Text(m.bytes(bytes)).font(.hero).contentTransition(.numericText())
-          .animation(.smooth, value: bytes)
+        Text(m.bytes(nothing ? size(scan.files) : bytes)).font(.hero).contentTransition(
+          .numericText()
+        )
+        .animation(.smooth, value: bytes)
         Text(
-          custom
-            ? m.l("selected", "محددة")
-            : m.l("safe to clean", "يمكن تنظيفها")
+          nothing
+            ? m.l("left for you to decide", "باقية والقرار لك")
+            : custom
+              ? m.l("selected", "محددة")
+              : m.l("safe to clean", "يمكن تنظيفها")
         ).font(.system(size: 20)).foregroundStyle(.secondary)
         Spacer()
-        VStack(alignment: .trailing, spacing: 2) {
-          Text(m.l("Free space", "المساحة المتاحة")).font(.detail).foregroundStyle(.secondary)
-          HStack(spacing: 6) {
-            Text(m.bytes(free)).foregroundStyle(.secondary)
-            Image(systemName: "arrow.forward").font(.system(size: 11, weight: .semibold))
-              .foregroundStyle(.secondary).accessibilityLabel(m.l("becomes", "تصبح"))
-            Text(m.bytes(free + bytes)).fontWeight(.semibold)
-              .contentTransition(.numericText()).animation(.smooth, value: bytes)
-          }.font(.system(size: 14)).monospacedDigit()
-        }.accessibilityElement(children: .combine)
-          .help(m.l("After you empty the Trash", "بعد إفراغ السلة"))
+        if !nothing {
+          VStack(alignment: .trailing, spacing: 2) {
+            Text(m.l("Free space", "المساحة المتاحة")).font(.detail).foregroundStyle(.secondary)
+            HStack(spacing: 6) {
+              Text(m.bytes(free)).foregroundStyle(.secondary)
+              Image(systemName: "arrow.forward").font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(.secondary).accessibilityLabel(m.l("becomes", "تصبح"))
+              Text(m.bytes(free + bytes)).fontWeight(.semibold)
+                .contentTransition(.numericText()).animation(.smooth, value: bytes)
+            }.font(.system(size: 14)).monospacedDigit()
+          }.accessibilityElement(children: .combine)
+            .help(m.l("After you empty the Trash", "بعد إفراغ السلة"))
+        }
       }
       PartsBar(
         m: m,
@@ -257,6 +280,12 @@ private struct Found: View {
                 "هذا فحص أساسي فقط. الفحص الكامل يجد أكثر ويحتاج إلى Mole."),
           systemImage: "info.circle"
         ).font(.detail).foregroundStyle(.secondary)
+      }
+      if !old {
+        TimelineView(.everyMinute) { _ in
+          Text(m.l("Scanned ", "فُحص ") + m.ago(scan.date)).font(.detail)
+            .foregroundStyle(.secondary)
+        }
       }
     }.card(22)
   }
@@ -394,31 +423,36 @@ struct Done: View {
               VStack(spacing: 6) {
                 Text(
                   "\u{2068}" + m.bytes(finished.bytes) + "\u{2069}"
-                    + m.l(" moved to the Trash", " في السلة الآن")
+                    + (emptied
+                      ? m.l(" cleaned for good", " حُذفت نهائيًا")
+                      : m.l(" moved to the Trash", " في السلة الآن"))
                 ).font(.page)
-                Text(m.l("One step left to get the space back.", "بقيت خطوة واحدة لتعود المساحة."))
-                  .font(.lead).foregroundStyle(.secondary)
+                Text(
+                  emptied
+                    ? m.l("The Trash is empty. All done.", "السلة فارغة. انتهيت.")
+                    : m.l("One step left to get the space back.", "بقيت خطوة واحدة لتعود المساحة.")
+                )
+                .font(.lead).foregroundStyle(.secondary)
               }.multilineTextAlignment(.center)
             }
             VStack(alignment: .leading, spacing: 16) {
-              DiskMeter(m: m, returning: shown ? finished.bytes : 0)
-              Divider()
-              HStack(spacing: 12) {
-                Tile(symbol: "trash.fill", color: .neutral)
-                VStack(alignment: .leading, spacing: 2) {
-                  Text(m.l("Empty the Trash", "أفرغ السلة")).font(.item)
-                  Text(
-                    m.l(
-                      "Look through it first. After that, files cannot be put back.",
-                      "اطّلع عليها أولًا. بعد الإفراغ لا يمكن الاسترجاع.")
-                  ).font(.detail).foregroundStyle(.secondary)
+              DiskMeter(m: m, returning: shown && !emptied ? finished.bytes : 0)
+              if !emptied {
+                Divider()
+                HStack(spacing: 12) {
+                  Tile(symbol: "trash.fill", color: .neutral)
+                  VStack(alignment: .leading, spacing: 2) {
+                    Text(m.l("Empty the Trash", "أفرغ السلة")).font(.item)
+                    Text(
+                      m.l(
+                        "Look through it, then click Empty. After that, files cannot be put back.",
+                        "اطّلع عليها ثم اضغط «إفراغ». بعدها لا يمكن الاسترجاع.")
+                    ).font(.detail).foregroundStyle(.secondary)
+                  }
+                  Spacer(minLength: 12)
+                  Button(m.l("Open Trash", "فتح السلة")) { m.openTrash() }.primaryAction()
+                    .keyboardShortcut(.defaultAction)
                 }
-                Spacer(minLength: 12)
-                Button(m.l("Open Trash", "فتح السلة")) {
-                  NSWorkspace.shared.open(
-                    FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".Trash")
-                  )
-                }.primaryAction().keyboardShortcut(.defaultAction)
               }
             }.card(20)
             if !finished.failed.isEmpty {
@@ -427,20 +461,32 @@ struct Done: View {
               ) { details = true }.buttonStyle(.link)
             }
             if cleaning {
-              CardButton(
-                symbol: "doc.on.doc.fill", color: .orange2,
-                title: m.l("Find repeated files next", "ابحث عن الملفات المكررة"),
-                text: m.l("Extra copies and similar photos", "نسخ زائدة وصور متشابهة")
-              ) {
-                results.show(nil)
-                m.page = .find
+              VStack(spacing: 12) {
+                if let left = results.scan, !left.files.isEmpty {
+                  CardButton(
+                    symbol: "checklist", color: .blue1,
+                    title: m.l("Continue with the rest", "أكمل الباقي"),
+                    text: "\u{2068}" + m.bytes(left.total) + "\u{2069}"
+                      + m.l(" left from the same scan", " باقية من الفحص نفسه")
+                  ) { back() }
+                }
+                CardButton(
+                  symbol: "doc.on.doc.fill", color: .orange2,
+                  title: m.l("Find repeated files", "ابحث عن الملفات المكررة"),
+                  text: m.l("Extra copies and similar photos", "نسخ زائدة وصور متشابهة")
+                ) {
+                  leave()
+                  m.page = .find
+                }
               }
             }
             HStack(spacing: 10) {
-              if results.scan?.files.isEmpty == false {
+              if !cleaning, results.scan?.files.isEmpty == false {
                 Button(m.l("See What’s Left", "عرض الباقي")) { back() }.secondaryAction()
               }
-              Button(m.l("Done", "تم")) { results.show(nil) }.secondaryAction()
+              if !cleaning || results.scan?.files.isEmpty != false {
+                Button(m.l("Done", "تم")) { leave() }.secondaryAction()
+              }
             }
           }.padding(.horizontal, 32).padding(.vertical, 20).frame(maxWidth: 620)
             .frame(maxWidth: .infinity, minHeight: area.size.height)
@@ -448,6 +494,15 @@ struct Done: View {
       }
       .onAppear { withAnimation(.smooth(duration: 0.6)) { shown = true } }
       .sheet(isPresented: $details) { failures }
+    }
+  }
+  var emptied: Bool { cleaning && m.emptied }
+  // The rest of a clean up waits for later. A folder search starts over.
+  func leave() {
+    if cleaning, results.scan?.files.isEmpty == false {
+      results.finished = nil
+    } else {
+      results.show(nil)
     }
   }
   func back() {
@@ -469,15 +524,71 @@ struct Done: View {
   }
 }
 
+// Space that only the Trash still holds. It stays in sight until the Trash is emptied.
+struct TrashNotice: View {
+  let m: Model
+  var title: String {
+    let bytes = "\u{2068}" + m.bytes(m.bin.bytes) + "\u{2069}"
+    guard m.bin.bytes >= 1_000_000 else {
+      return m.items(m.bin.count) + m.l(" in the Trash", " في السلة")
+    }
+    return m.bin.whole
+      ? bytes + m.l(" is waiting in the Trash", " تنتظر في السلة")
+      : m.l("At least ", "في السلة ") + bytes + m.l(" is waiting in the Trash", " على الأقل")
+  }
+  var body: some View {
+    if m.binWaits {
+      HStack(spacing: 12) {
+        Tile(symbol: "trash.fill", color: .neutral)
+        VStack(alignment: .leading, spacing: 2) {
+          Text(title).font(.item)
+          Text(
+            m.l(
+              "Empty it to get the space back. Look through it first.",
+              "أفرغها لتعود المساحة. اطّلع عليها أولًا.")
+          ).font(.detail).foregroundStyle(.secondary)
+        }.fixedSize(horizontal: false, vertical: true)
+        Spacer(minLength: 12)
+        Button(m.l("Open Trash", "فتح السلة")) { m.openTrash() }.secondaryAction()
+      }.card()
+    }
+  }
+}
+
+// A gentle nudge. The old list can still be used.
+private struct OldScan: View {
+  let m: Model
+  let date: Date
+  var body: some View {
+    HStack(spacing: 12) {
+      Tile(symbol: "clock.arrow.circlepath")
+      VStack(alignment: .leading, spacing: 2) {
+        Text(m.l("Your last scan was ", "آخر فحص كان ") + m.ago(date)).font(.item)
+        Text(
+          m.l(
+            "There may be more to clean now. A new scan takes ",
+            "قد يوجد المزيد الآن. يستغرق الفحص الجديد ")
+            + m.scanTime + "."
+        ).font(.detail).foregroundStyle(.secondary)
+      }.fixedSize(horizontal: false, vertical: true)
+      Spacer(minLength: 12)
+      Button(m.l("Scan Again", "فحص جديد")) { m.scanMac() }.secondaryAction().disabled(m.busy)
+    }.card()
+  }
+}
+
 struct TrashPlan: Identifiable {
   let id = UUID()
   let files: [Candidate]
+  // Chosen, but gone or changed since the scan.
+  var left = 0
 }
 
 struct ConfirmTrash: View {
   let m: Model
   let results: Results
   let files: [Candidate]
+  var left = 0
   @State private var groups: [Scan.Group] = []
   @State private var all = false
   var cleaning: Bool {
@@ -521,6 +632,15 @@ struct ConfirmTrash: View {
             }
           }
         }.card()
+      }
+      if left > 0 {
+        Label(
+          m.items(left)
+            + m.l(
+              " gone or changed since the scan, so left out.",
+              " اختفت أو تغيّرت بعد الفحص، فاستُبعدت."),
+          systemImage: "clock.badge.exclamationmark"
+        ).font(.detail).foregroundStyle(.secondary)
       }
       if cleaning || files.first?.kind == .duplicate {
         Label(
