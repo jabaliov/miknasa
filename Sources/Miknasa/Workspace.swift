@@ -1,0 +1,240 @@
+import SwiftUI
+
+extension View {
+  // Both windows need the chosen language, direction and messages.
+  func localized(_ m: Model, settings: Bool = false) -> some View {
+    alert(
+      m.l("Miknasa", "مِكْنسَة"),
+      isPresented: Binding(
+        get: { m.notice != nil && m.noticeInSettings == settings },
+        set: { if !$0 { m.notice = nil } })
+    ) {
+      Button(m.l("OK", "حسنًا")) { m.notice = nil }
+    } message: {
+      Text(m.notice ?? "")
+    }
+    .environment(\.locale, m.locale)
+    .environment(\.layoutDirection, m.ar ? .rightToLeft : .leftToRight)
+  }
+}
+
+// Section footers do not follow a right-to-left layout unless they fill the width.
+struct Footer: View {
+  let text: String
+  var body: some View {
+    Text(text).multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading)
+  }
+}
+
+struct Workspace: View {
+  @Bindable var m: Model
+  var page: Page { m.page ?? .clean }
+  var body: some View {
+    NavigationSplitView {
+      List(selection: $m.page) {
+        Section(m.l("Free up space", "وفّر مساحة")) {
+          ForEach([Page.clean, .find, .disk]) { row($0) }
+        }
+        Section(m.l("More", "المزيد")) { ForEach([Page.history, .tools]) { row($0) } }
+      }.navigationSplitViewColumnWidth(min: 236, ideal: 244, max: 300)
+    } detail: {
+      NavigationStack(path: $m.path) {
+        Group {
+          // Progress replaces only the page that started it, so the rest can still be read.
+          if m.busy && m.jobPage == page { Working(m: m) } else { content }
+        }.navigationTitle(page.name(m.ar))
+          .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+              Info(m: m, about: page.guide(m), symbol: "questionmark")
+            }
+          }
+          .navigationDestination(for: Model.Route.self) { route in
+            switch route {
+            case .bucket(let bucket): BucketFiles(m: m, bucket: bucket)
+            case .found: FoundFiles(m: m)
+            }
+          }
+      }
+    }
+    .onAppear {
+      m.refresh()
+      #if DEBUG
+        if let raw = ProcessInfo.processInfo.environment["MIKNASA_PAGE"], let n = Int(raw) {
+          m.page = Page(rawValue: n)
+        }
+      #endif
+      m.checkUpdates(manual: false)
+    }
+    .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification))
+    { _ in
+      m.refresh()
+      Task { await m.recheck() }
+    }
+    .task { await m.recheck(all: true) }
+    .sheet(item: $m.introduction) {
+      IntroductionSheet(m: m, about: $0)
+    }
+    .sheet(isPresented: $m.helping) { AccessHelp(m: m, folders: m.blocked) }
+    .sheet(item: $m.report) { ReportPanel(m: m, report: $0) }
+    .localized(m)
+  }
+  // What is waiting on a page shows beside its name, so nobody has to remember where it was.
+  func waiting(_ item: Page) -> UInt64 {
+    guard item == .clean, m.clean.finished == nil else { return 0 }
+    return m.clean.groups.filter(\.bucket.recommended).reduce(0) { $0 + $1.bytes }
+  }
+  func row(_ item: Page) -> some View {
+    HStack(spacing: 6) {
+      Label(item.name(m.ar), systemImage: item.icon).lineLimit(1)
+      Spacer(minLength: 0)
+      if m.busy && m.jobPage == item && page != item {
+        ProgressView().controlSize(.small).accessibilityLabel(m.taskTitle)
+      } else if waiting(item) > 0 {
+        Text(m.bytes(waiting(item))).font(.system(size: 11)).foregroundStyle(.secondary)
+          .monospacedDigit()
+      }
+    }.padding(.vertical, 3).tag(item)
+  }
+  @ViewBuilder var content: some View {
+    switch page {
+    case .clean: CleanView(m: m)
+    case .find: FindView(m: m)
+    case .disk: DiskView(m: m)
+    case .tools: ToolsView(m: m)
+    case .history: HistoryView(m: m)
+    }
+  }
+}
+
+struct Working: View {
+  let m: Model
+  var body: some View {
+    VStack(spacing: 0) {
+      if m.stage != nil { Steps(m: m, now: 0) } else if m.moving { Steps(m: m, now: 2) }
+      VStack(spacing: 24) {
+        if let folder = m.asking {
+          AskingView(m: m, folder: folder)
+        } else if m.stage != nil {
+          scan
+        } else {
+          simple
+        }
+        if m.cancellable && m.asking == nil {
+          Button(m.l("Cancel", "إلغاء")) { m.job?.cancel() }.secondaryAction()
+            .keyboardShortcut(.cancelAction)
+        }
+      }.padding(32).frame(maxWidth: 560).frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+  }
+  var simple: some View {
+    VStack(spacing: 18) {
+      if let fraction = m.fraction {
+        Text(fraction.formatted(.percent.precision(.fractionLength(0)).locale(m.locale)))
+          .font(.hero).monospacedDigit().contentTransition(.numericText())
+        ProgressView(value: fraction).frame(width: 320)
+      } else {
+        ProgressView().controlSize(.large)
+      }
+      VStack(spacing: 6) {
+        Text(m.taskTitle).font(.page).multilineTextAlignment(.center)
+        // Kept in place while empty so the layout does not jump.
+        Text(m.step.isEmpty ? " " : m.step).font(.lead).foregroundStyle(.secondary)
+      }
+    }
+  }
+  var scan: some View {
+    TimelineView(.periodic(from: m.started, by: 1)) { time in
+      let passed = max(0, time.date.timeIntervalSince(m.started))
+      VStack(spacing: 24) {
+        VStack(spacing: 4) {
+          Text(m.seen > 0 ? m.number(m.seen) : m.l("Scanning", "نفحص جهازك")).font(.hero)
+            .contentTransition(.numericText()).animation(.smooth, value: m.seen)
+          Text(
+            m.stage == .deep
+              ? m.seen > 0
+                ? m.l("items found so far", "عنصر وجدناه حتى الآن")
+                : m.l("looking through apps and browsers", "نبحث في التطبيقات والمتصفحات")
+              : m.stage == .download
+                ? m.l("getting the scanning tool", "نجهّز أداة الفحص")
+                : m.seen > 0
+                  ? m.l("items checked", "عنصر فحصناه")
+                  : m.l("looking through temporary files", "نبحث في الملفات المؤقتة")
+          ).font(.lead).foregroundStyle(.secondary)
+        }.accessibilityElement(children: .combine)
+        VStack(spacing: 8) {
+          // Only a real earlier scan can say how far this one is.
+          if m.usualScan > 0 {
+            ProgressView(value: min(0.97, passed / m.usualScan))
+          } else {
+            ProgressView().progressViewStyle(.linear)
+          }
+          HStack {
+            Text(m.clock(passed)).monospacedDigit()
+            Spacer()
+            Text(left(passed))
+          }.font(.detail).foregroundStyle(.secondary)
+        }
+        VStack(alignment: .leading, spacing: 14) {
+          step(
+            .basics,
+            m.l("Temporary files, logs and installers", "الملفات المؤقتة والسجلات وملفات التثبيت"))
+          if m.stage == .download || m.needsDownload {
+            step(
+              .download,
+              m.l("Getting Mole, the free scanning tool", "تنزيل Mole، أداة الفحص المجانية"))
+          }
+          if m.moleReady || m.needsDownload {
+            step(
+              .deep,
+              m.l("Apps, browsers and developer files", "التطبيقات والمتصفحات وملفات المطورين"))
+          }
+        }.card()
+        Label(
+          m.l(
+            "You can keep using your Mac. Nothing is being moved.",
+            "تابع استخدام جهازك. لا يُنقل أي شيء الآن."),
+          systemImage: "checkmark.shield"
+        ).font(.detail).foregroundStyle(.secondary)
+        if !m.blocked.isEmpty {
+          Label(
+            m.l(
+              "\(m.names(m.blocked)) was not allowed, so it is left out. You can fix this after the scan.",
+              "لم يُسمح بفتح \(m.names(m.blocked))، لذلك لا نفحصها. يمكنك حل ذلك بعد الفحص."),
+            systemImage: "hand.raised"
+          ).font(.detail).foregroundStyle(.orange)
+        }
+      }
+    }
+  }
+  func left(_ passed: Double) -> String {
+    guard m.usualScan > 0 else {
+      return m.l("Usually a few minutes", "يستغرق عادة بضع دقائق")
+    }
+    let rest = m.usualScan - passed
+    if m.usualScan < 20, rest > 0 { return m.l("A few seconds", "بضع ثوانٍ") }
+    if rest < -30 { return m.l("Taking longer than last time", "يأخذ وقتًا أطول من المرة السابقة") }
+    if rest < 10 { return m.l("Almost done", "أوشك على الانتهاء") }
+    if rest < 60 { return m.l("Less than a minute left", "بقي أقل من دقيقة") }
+    return m.l("About ", "بقي نحو ") + m.minutes(Int((rest / 60).rounded(.up))) + m.l(" left", "")
+  }
+  func step(_ item: Model.Stage, _ title: String) -> some View {
+    let now = m.stage ?? .basics
+    let done = item.rawValue < now.rawValue
+    return HStack(spacing: 12) {
+      ZStack {
+        if done {
+          Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+        } else if item == now {
+          ProgressView().controlSize(.small)
+        } else {
+          Image(systemName: "circle").foregroundStyle(.tertiary)
+        }
+      }.font(.system(size: 16)).frame(width: 20, height: 20)
+      Text(title).font(.system(size: 13, weight: item == now ? .semibold : .regular))
+        .foregroundStyle(item.rawValue > now.rawValue ? .secondary : .primary)
+      Spacer(minLength: 0)
+    }.accessibilityElement(children: .combine)
+      .accessibilityValue(
+        done ? m.l("Done", "اكتمل") : item == now ? m.l("In progress", "جارٍ") : "")
+  }
+}

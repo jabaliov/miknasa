@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="612" height="792" viewBox="0 0 612 792">
+  <title>Untitled-1</title>
+  <g id="Layer_1" data-name="Layer 1">
+    <path id="Tile" d="M38 306 C38 127.333 127.333 38 306 38 C484.667 38 574 127.333 574 306 C574 484.667 484.667 574 306 574 C127.333 574 38 484.667 38 306 Z" fill="#0868ce" stroke="#000000" stroke-miterlimit="10"/>
+    <path id="Sea" d="M69 451 C96.333 390.333 161.333 352.667 264 338 C413.333 314 505.667 254.333 541 159 C563 198.333 574 247.333 574 306 C574 484.667 484.667 574 306 574 C188 574 109 533 69 451 Z" fill="#00b7b2" stroke="#000000" stroke-miterlimit="10"/>
+    <path id="Handle" d="M300 277 L405 124 C418.333 108 432.333 107 447 121 C455.667 129 455.333 139.667 446 153 L337 300 Z" fill="#ffffff" stroke="#000000" stroke-miterlimit="10"/>
+    <path id="Collar" d="M224 290 C250.667 250.667 284 243.333 324 268 C368.667 296 377 330 349 370 Z" fill="#ffffff" stroke="#000000" stroke-miterlimit="10"/>
+    <path id="Brush" d="M215 305 L340 384 L291 469 C278.333 474.333 262.333 472 243 462 L268 408 L223 454 C209 450.667 196.667 444.333 186 435 L218 393 L169 424 C149 413.333 131.333 397 116 375 C160 367 193 343.667 215 305 Z" fill="#ffffff" stroke="#000000" stroke-miterlimit="10"/>
+    <path id="Star" d="M193 136 C196.333 172 214 191.667 246 195 C211.333 199 193.667 218 193 252 C189 218 170.667 199 138 195 C170.667 190.333 189 170.667 193 136 Z" fill="#b2fff4" stroke="#000000" stroke-miterlimit="10"/>
+  </g>
+</svg>

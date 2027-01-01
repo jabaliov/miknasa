@@ -1,0 +1,57 @@
+# Changes
+
+## 0.6.0
+
+First public release.
+
+- Releases share one signing certificate, so macOS keeps your folder permissions after an update.
+
+- Folder access is asked for at the start of a task, after a short explanation, and never in the middle of a scan.
+- While macOS waits for an answer, the page says so and names the folder.
+- A refused folder shows a notice on every affected page. Fix This asks again or opens the right page in System Settings, turns green by itself when the folder opens, and repeats the task.
+- New Settings › Permissions page with the state of each folder and optional Full Disk Access.
+- Quitting during a scan now stops the scanning tool too. It used to keep running.
+- The question about Apple Music, caused by Mole measuring its cache, now comes at the start with a reason and can be refused safely.
+- Storage Use and folder searches say when they download a tool, and a lost connection is explained.
+
+## Before the public release
+
+### 0.5.0
+
+- New look in the current macOS style, with one set of text sizes, buttons, icons and category colors.
+- Storage bar on the start page, a live scan count with time left, and a results bar that shows free space after cleaning as you choose.
+- Storage Use is a map. Press a block or a row to look inside, and use the path above it to go back.
+- Every page, category and tool has an ⓘ or ? button that explains it on request.
+- Mac status shows processor, memory and battery health. History groups by day and charts what was cleaned.
+- App caches show the app's own name and icon.
+
+### 0.4.0
+
+- New layout: Clean Up, Duplicates & Large Files, Storage Use, History and More Tools. Settings moved to the standard Settings window.
+- One scan replaces Quick Scan and Deep Scan. It downloads Mole the first time if needed.
+- Results are grouped in plain language as Recommended and Up to you, with one button for what is recommended.
+- One button picks the extra copies of identical files. Quick Look shows a file before you choose.
+- Storage Use opens folders level by level.
+- Removed the Touch ID and shell completion guides. Old installers are now part of Clean Up.
+
+### 0.3.0
+
+- Deep Scan: Mole's cleanup list can be reviewed, selected and moved to Trash.
+- Czkawka results open in the same review, in groups. One copy always stays.
+- Engine updates: daily or on request, verified, tried first, with a way back to the previous version.
+- MCP server for assistants. Moving to Trash needs permission in Settings.
+- Exclusions now apply to every review list.
+
+### 0.2.0
+
+- Fixed the empty Trash confirmation and the Arabic toolbar. Changing language restarts the app.
+- Partial moves continue and name what stayed. Changed files are named.
+- Cancelling stops every process an engine started. Longer limit for full previews.
+- Clear notice and an install button for an unsupported Homebrew version.
+
+### 0.1.0
+
+- Added English and Arabic SwiftUI navigation, native file review with Trash confirmation, Finder reveal, exclusions and activity history.
+- Added pinned managed installation for Apple silicon and discovery of compatible Homebrew tools.
+- Added read-only Mole and Czkawka reports, editable design assets and a bilingual static site.
+- Public distribution, complete engine execution and live updates remain pending.

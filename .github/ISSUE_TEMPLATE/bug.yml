@@ -1,0 +1,17 @@
+name: Something isn't working
+description: Tell us what went wrong
+labels: [bug]
+body:
+  - type: markdown
+    attributes: { value: "**Please remove real names and private paths from your text and pictures.** Arabic is welcome. اكتب بالعربية إن أحببت." }
+  - type: textarea
+    id: what
+    attributes: { label: "What happened?", description: "What did you do, and what did you expect instead?" }
+    validations: { required: true }
+  - type: input
+    id: version
+    attributes: { label: Miknasa and macOS version, placeholder: "0.6.0, macOS 15.2" }
+    validations: { required: true }
+  - type: dropdown
+    id: where
+    attributes: { label: Where, options: [Clean Up, Duplicates & Large Files, Storage Use, History or More Tools, Settings or permissions, Installing, An assistant (MCP)] }

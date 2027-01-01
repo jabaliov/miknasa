@@ -1,0 +1,52 @@
+# Decisions and extension points
+
+**Engines find. Miknasa decides what may be offered, shows it, and moves it to Trash.** Mole and Czkawka are proven and maintained, so Miknasa does not grow its own general scanner. A small built-in scan runs first and still works when Mole is missing or turned off.
+
+    Built-in scan ──────────────────────────┐
+    Mole clean --dry-run → its list file ───┤
+    Czkawka -C → JSON ──────────────────────┴→ Suggestion → FilePolicy.review → Candidate snapshots
+      → Buckets (nothing selected) → the user's choice → frozen plan → identity check → Trash → summary
+
+    Window (Model) ─┐
+    MCP (MCPServer) ┴→ the same Tool.review, FilePolicy and Installer
+
+    GitHub release + digest ─┐
+    Homebrew checksum (Mole) ┴→ Release → staging → hash → trial run → swap, previous copy kept
+
+| File | Owns |
+| --- | --- |
+| Safety.swift | The only policy for what may be offered and moved |
+| Access.swift | Folder access: asking, noticing a refusal, and helping to fix it |
+| Findings.swift | Parsing structured engine output into suggestions |
+| Engines.swift | Processes, discovery, installation, receipts, going back |
+| EngineUpdates.swift | Versions, release verification, the lock between use and replacement |
+| MCPServer.swift | Protocol, background scans and assistant tools |
+| Tools.swift | Read-only arguments and reports |
+| Buckets.swift | Plain-language categories, and which ones may be recommended |
+| Model.swift | State of both result lists and of the running job |
+| Workspace.swift | Window, sidebar, navigation path and progress |
+| Design.swift | Text sizes, category colors, buttons, tiles, the segmented bar, steps, empty pages and the explanation button |
+| Explain.swift | Every explanation shown on request |
+| CleanView.swift, FindView.swift, DiskView.swift | The three main pages and the Trash confirmation |
+| Panels.swift, ReportPanel.swift, Advanced.swift | Settings, more tools, history and reports |
+
+## Rules
+
+- A suggestion is not permission. Engine output becomes a candidate only from a documented structured file, and only if the policy accepts its exact path. Screen text is never parsed for paths.
+- Cleanup accepts disposable areas inside the home folder. Documents, credentials, other users, system locations, links and hard links are refused and counted for the user.
+- Folder searches stay inside the chosen folder and skip Library, hidden folders, app bundles and media libraries.
+- Duplicate and similar groups keep at least one copy. Exact duplicates are compared byte by byte with a kept copy before moving.
+- Engines run with argument arrays. Cancelling stops the whole process tree.
+
+- Recommended is limited to evident cache and log locations. Anything else goes under Up to you. The one-press buttons choose on the user's request and always open the confirmation.
+- Empty Model.path before replacing the page under an open list. Otherwise macOS keeps showing the old list.
+
+- Ask for folders before the work starts (`Model.ask`). macOS has no way to read the state of a folder without opening it, and the first try shows its question. Open only folders this copy has asked about before when nobody pressed a button.
+- Without a Developer ID, macOS ties each answer to the exact build, so a new build is asked again.
+- Never open `~/Library/Caches/com.apple.*` from the app itself. It makes macOS ask about music and other private data. Mole does measure them, so `Access.music` brings that one question forward to the start. Refusing it is harmless.
+
+## Extending
+
+Add an engine by extending Engine, its pinned Release and the update source, then a parser in Findings.swift. Add a corruption case, a version test, a parser test and scope tests first. Check the trial run in Installer.tryOut covers the format you read. Avoid an engine for functionality already covered.
+
+Language pairs are in model.l and page labels. Add a locale by extracting them into a catalog and updating the language picker and InfoPlist files. AppKit takes its direction at launch, so changing language restarts the app. Ports to other systems should share policy fixtures and replace UI, process and Trash code.

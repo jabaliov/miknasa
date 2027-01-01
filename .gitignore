@@ -1,0 +1,14 @@
+.build/
+.swiftpm/
+.DS_Store
+DerivedData/
+xcuserdata/
+*.p12
+*.p8
+.env*
+*.app/
+*.zip
+
+# Working notes of the maintainer, not part of the project
+/HANDOFF.md
+/Private/
