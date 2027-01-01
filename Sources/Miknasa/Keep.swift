@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 
 // What Miknasa keeps between two openings: the last scan, and which files it moved to the
 // Trash. Both hold file names, so they stay in a private folder on this Mac.
@@ -115,15 +115,27 @@ struct TrashBin: Equatable, Sendable {
   static func move(_ url: URL) throws -> URL? {
     #if DEBUG
       if Sandbox.folder != nil {
+        if Sandbox.denies(url.path) { throw CocoaError(.fileWriteNoPermission) }
         let place = folder.appendingPathComponent(UUID().uuidString + " " + url.lastPathComponent)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         try FileManager.default.moveItem(at: url, to: place)
         return place
       }
     #endif
+    // Installed for all users. Only Finder can ask for the password that moves it.
+    if let owner = item(url.path)?.st_uid, owner != getuid() {
+      throw CocoaError(.fileWriteNoPermission)
+    }
     var place: NSURL?
     try FileManager.default.trashItem(at: url, resultingItemURL: &place)
     return place as URL?
+  }
+  // Samples never reach the real Finder.
+  static func ask(_ urls: [URL]) -> Finder.Reply {
+    #if DEBUG
+      if Sandbox.folder != nil { return Sandbox.denies("finder") ? .refused : .asked }
+    #endif
+    return Finder.trash(urls)
   }
   static func remember(_ places: [(URL, UInt64)], in folder: URL = Keep.folder) {
     let new = places.compactMap { url, bytes in
@@ -207,6 +219,9 @@ extension FilePolicy {
     plan.compactMap { file in
       guard let now = current(file) else { return nil }
       return now == file || now.sameFile(as: file)
+        // An app's own folders change while it runs. They are still the folders that were shown.
+        || [.app, .leftover].contains(file.kind) && now.inode == file.inode
+          && now.device == file.device
         || file.scope == nil && file.bucket.recommended && now.isFolder == file.isFolder ? now : nil
     }
   }

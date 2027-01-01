@@ -33,7 +33,7 @@ struct Workspace: View {
     NavigationSplitView {
       List(selection: $m.page) {
         Section(m.l("Free up space", "وفّر مساحة")) {
-          ForEach([Page.clean, .find, .disk]) { row($0) }
+          ForEach([Page.clean, .find, .apps, .disk]) { row($0) }
         }
         Section(m.l("More", "المزيد")) { ForEach([Page.history, .tools]) { row($0) } }
       }.safeAreaInset(edge: .bottom, spacing: 0) { SidebarFooter(m: m) }
@@ -42,7 +42,15 @@ struct Workspace: View {
       NavigationStack(path: $m.path) {
         Group {
           // Progress replaces only the page that started it, so the rest can still be read.
-          if m.busy && m.jobPage == page { Working(m: m) } else { content }
+          if m.busy && m.jobPage == page {
+            if page == .apps, let app = m.app, m.fraction == nil {
+              AppLooking(m: m, app: app)
+            } else {
+              Working(m: m)
+            }
+          } else {
+            content
+          }
         }.navigationTitle(page.name(m.ar))
           .toolbar {
             ToolbarItem(placement: .primaryAction) {
@@ -53,6 +61,7 @@ struct Workspace: View {
             switch route {
             case .bucket(let bucket): BucketFiles(m: m, bucket: bucket)
             case .found: FoundFiles(m: m)
+            case .app: AppPage(m: m)
             }
           }
       }
@@ -72,11 +81,17 @@ struct Workspace: View {
       m.refresh()
       Task { await m.recheck() }
     }
-    .task { await m.recheck(all: true) }
+    .task {
+      await m.recheck(all: true)
+      await m.resumeFinishing()
+    }
     .sheet(item: $m.introduction) {
       IntroductionSheet(m: m, about: $0)
     }
     .sheet(isPresented: $m.helping) { AccessHelp(m: m, folders: m.blocked) }
+    .sheet(item: $m.finishing) { app in
+      if let left = m.unfinished.first(where: { $0.app == app }) { FinishSheet(m: m, left: left) }
+    }
     .sheet(isPresented: $m.sharing) { ShareSheet(m: m) }
     .sheet(item: $m.report) { ReportPanel(m: m, report: $0) }
     .localized(m)
@@ -105,6 +120,7 @@ struct Workspace: View {
     case .disk: DiskView(m: m)
     case .tools: ToolsView(m: m)
     case .history: HistoryView(m: m)
+    case .apps: AppList(m: m)
     }
   }
 }
@@ -170,18 +186,40 @@ struct Working: View {
     }
   }
   var simple: some View {
-    VStack(spacing: 18) {
-      if let fraction = m.fraction {
-        Text(fraction.formatted(.percent.precision(.fractionLength(0)).locale(m.locale)))
-          .font(.hero).monospacedDigit().contentTransition(.numericText())
-        ProgressView(value: fraction).frame(width: 320)
-      } else {
-        ProgressView().controlSize(.large)
-      }
-      VStack(spacing: 6) {
-        Text(m.taskTitle).font(.page).multilineTextAlignment(.center)
-        // Kept in place while empty so the layout does not jump.
-        Text(m.step.isEmpty ? " " : m.step).font(.lead).foregroundStyle(.secondary)
+    TimelineView(.periodic(from: m.started, by: 1)) { time in
+      let passed = max(0, time.date.timeIntervalSince(m.started))
+      VStack(spacing: 18) {
+        if let fraction = m.fraction {
+          Text(fraction.formatted(.percent.precision(.fractionLength(0)).locale(m.locale)))
+            .font(.hero).monospacedDigit().contentTransition(.numericText())
+          ProgressView(value: fraction).frame(width: 320)
+        } else if let pace = m.pace {
+          VStack(spacing: 4) {
+            Text(pace.total.map { m.of(pace.done, $0) } ?? m.number(pace.done)).font(.hero)
+              .monospacedDigit().contentTransition(.numericText())
+              .animation(.smooth, value: pace.done)
+            Text(
+              pace.total == nil
+                ? m.l("items checked", "عنصر فحصناه") : m.l("files checked", "ملف فحصناه")
+            ).font(.lead).foregroundStyle(.secondary)
+          }.accessibilityElement(children: .combine)
+          if let total = pace.total {
+            ProgressView(value: Double(pace.done), total: Double(total)).frame(width: 320)
+          } else {
+            ProgressView().progressViewStyle(.linear).frame(width: 320)
+          }
+        } else {
+          ProgressView().controlSize(.large)
+        }
+        VStack(spacing: 6) {
+          Text(m.taskTitle).font(.page).multilineTextAlignment(.center)
+          // Kept in place while empty so the layout does not jump.
+          Text(m.step.isEmpty ? " " : m.step).font(.lead).foregroundStyle(.secondary)
+            .monospacedDigit()
+          if m.fraction == nil {
+            Text(m.clock(passed)).font(.detail).foregroundStyle(.secondary).monospacedDigit()
+          }
+        }
       }
     }
   }
@@ -261,23 +299,37 @@ struct Working: View {
     return m.l("About ", "بقي نحو ") + m.minutes(Int((rest / 60).rounded(.up))) + m.l(" left", "")
   }
   func step(_ item: Model.Stage, _ title: String) -> some View {
-    let now = m.stage ?? .basics
-    let done = item.rawValue < now.rawValue
-    return HStack(spacing: 12) {
+    StepRow(
+      m: m, title: title, detail: "", order: item.rawValue, now: (m.stage ?? .basics).rawValue)
+  }
+}
+
+// One step of a longer task, with its own count when there is one.
+struct StepRow: View {
+  let m: Model
+  let title: String
+  let detail: String
+  let order: Int
+  let now: Int
+  var body: some View {
+    HStack(spacing: 12) {
       ZStack {
-        if done {
+        if order < now {
           Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
-        } else if item == now {
+        } else if order == now {
           ProgressView().controlSize(.small)
         } else {
           Image(systemName: "circle").foregroundStyle(.tertiary)
         }
       }.font(.system(size: 16)).frame(width: 20, height: 20)
-      Text(title).font(.system(size: 13, weight: item == now ? .semibold : .regular))
-        .foregroundStyle(item.rawValue > now.rawValue ? .secondary : .primary)
+      Text(title).font(.system(size: 13, weight: order == now ? .semibold : .regular))
+        .foregroundStyle(order > now ? .secondary : .primary)
       Spacer(minLength: 0)
+      if !detail.isEmpty {
+        Text(detail).font(.detail).foregroundStyle(.secondary).monospacedDigit()
+      }
     }.accessibilityElement(children: .combine)
       .accessibilityValue(
-        done ? m.l("Done", "اكتمل") : item == now ? m.l("In progress", "جارٍ") : "")
+        order < now ? m.l("Done", "اكتمل") : order == now ? m.l("In progress", "جارٍ") : "")
   }
 }

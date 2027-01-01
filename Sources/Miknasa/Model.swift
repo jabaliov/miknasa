@@ -1,7 +1,7 @@
 import SwiftUI
 
 enum Page: Int, CaseIterable, Identifiable {
-  case clean, find, disk, tools, history
+  case clean, find, disk, tools, history, apps
   var id: Int { rawValue }
   var icon: String {
     switch self {
@@ -10,6 +10,7 @@ enum Page: Int, CaseIterable, Identifiable {
     case .disk: "chart.bar.xaxis"
     case .tools: "wrench.and.screwdriver"
     case .history: "clock.arrow.circlepath"
+    case .apps: "xmark.app"
     }
   }
   func name(_ ar: Bool) -> String {
@@ -19,6 +20,7 @@ enum Page: Int, CaseIterable, Identifiable {
     case .disk: ar ? "استخدام المساحة" : "Storage Use"
     case .tools: ar ? "أدوات إضافية" : "More Tools"
     case .history: ar ? "السجل" : "History"
+    case .apps: ar ? "إزالة التطبيقات" : "Remove Apps"
     }
   }
 }
@@ -65,6 +67,10 @@ struct ReviewFilter {
     let count: Int
     let bytes: UInt64
     let failed: [String]
+    // Finder was not allowed to help.
+    var finder = false
+    // Everything that stayed is waiting for a permission, and nothing else is wrong.
+    var locked = false
     var moved: [Candidate] = []
     // Everything from this clean up left the Trash for good, so its space is back.
     var emptied = false
@@ -101,11 +107,17 @@ struct ReviewFilter {
   enum Route: Hashable {
     case bucket(Bucket)
     case found
+    case app
   }
   var page: Page? = .clean { didSet { if page != oldValue { path = [] } } }
   var path: [Route] = []
   let clean = Results()
   let find = Results()
+  // The app being removed and its files. The list of installed apps stays until it is read again.
+  let apps = Results()
+  var app: InstalledApp?
+  var appReview = AppReview()
+  var installed: [InstalledApp]?
   var disk: [Report] = []
   var folder = Model.userFolder("Downloads")
   var report: Report?
@@ -114,6 +126,9 @@ struct ReviewFilter {
   var step = ""
   var stage: Stage?
   var fraction: Double?
+  var pace: Pace?
+  // How many places were looked at before the slower search.
+  var places = 0
   // Items counted so far, and how long the last full scan took.
   var seen = 0
   var moving = false
@@ -226,11 +241,16 @@ struct ReviewFilter {
   var binWaits: Bool { bin.matters(full: full > 0.9) }
   // What was deleted for good since the first time, and the small window that tells others.
   var saved = Saved.load()
+  // What the last move was asked to take, so it can be tried again as a whole.
+  var wanted: [Candidate] = []
+  // Files of a removed app that are still waiting for a permission.
+  var unfinished: [Unfinished] = []
+  var finishing: InstalledApp?
   var sharing = false
   private var looking: Task<Void, Never>?
   func lookInTrash() {
     looking?.cancel()
-    let pages = [clean, find]
+    let pages = [clean, find, apps]
     let moved = pages.map { $0.finished?.moved ?? [] }
     looking = Task {
       let (bin, saved, back) = await Task.detached(priority: .utility) {
@@ -341,6 +361,7 @@ struct ReviewFilter {
     space = [values[0], available.flatMap { $0 > 0 ? UInt64($0) : nil } ?? values[1]]
     lookInTrash()
     forgetOldScan()
+    forgetGoneApp()
   }
   func record(_ event: String, _ value: String, bytes: UInt64? = nil) {
     history = Activity.add(event, value, bytes: bytes)
@@ -376,6 +397,7 @@ struct ReviewFilter {
         step = ""
         stage = nil
         fraction = nil
+        pace = nil
         seen = 0
         moving = false
         asking = nil
@@ -550,7 +572,7 @@ struct ReviewFilter {
   }
   // Takes out only what the excluded folders hold. The rest of the results and the choices stay.
   private func hideExcluded() {
-    for results in [clean, find] {
+    for results in [clean, find, apps] {
       guard let scan = results.scan else { continue }
       var left = allowed(scan)
       guard left.files.count != scan.files.count else { continue }
@@ -578,24 +600,43 @@ struct ReviewFilter {
     taskTitle = l("Moving to Trash", "النقل إلى السلة")
     let id = UUID()
     token = id
+    wanted = plan
+    let asking = l(
+      "macOS may ask for your password so Finder can move this.",
+      "قد يطلب macOS كلمة مرورك لينقلها فايندر.")
     let total = Double(max(plan.count, 1))
     run(on: page, cancel: false) {
       var done = 0.0
       let sizes = Dictionary(uniqueKeysWithValues: plan.map { ($0.url, $0.bytes) })
       var places: [(URL, UInt64)] = []
       defer { TrashBin.remember(places) }
-      return try policy.apply(plan, listed: listed) {
+      let ask: ([URL]) -> Finder.Reply = { urls in
+        Task { @MainActor in self.say(id, asking) }
+        let before = urls.map { ($0, TrashBin.item($0.path)) }
+        let reply = TrashBin.ask(urls)
+        for case (let url, let file?) in before where TrashBin.item(url.path) == nil {
+          if let place = Finder.place(file) { places.append((place, sizes[url] ?? 0)) }
+        }
+        return reply
+      }
+      return try policy.apply(plan, listed: listed, ask: ask) {
         if let place = try TrashBin.move($0) { places.append((place, sizes[$0] ?? 0)) }
         done += 1
         let part = done / total
-        if Int(done) % 20 == 0 {
-          Task { @MainActor in if self.token == id { self.fraction = part } }
+        if total <= 100 || Int(done) % 20 == 0 {
+          let count = Int(done)
+          Task { @MainActor in
+            guard self.token == id, self.busy else { return }
+            self.fraction = part
+            self.step = self.of(count, plan.count)
+          }
         }
       }
     } done: {
       self.finish($0, results)
     }
     fraction = 0
+    step = of(0, plan.count)
     moving = results === clean
   }
   func finish(_ outcome: FilePolicy.Outcome, _ results: Results) {
@@ -609,8 +650,15 @@ struct ReviewFilter {
     results.finished = .init(
       count: moved.count, bytes: bytes,
       failed: outcome.failed.map { $0.file.url.lastPathComponent + " · " + reason($0.reason) },
+      finder: outcome.failed.contains { $0.reason == .finder },
+      locked: !outcome.failed.isEmpty
+        && outcome.failed.allSatisfy { [.finder, .permission].contains($0.reason) },
       moved: outcome.moved)
     if results === clean { LastScan.save(results.scan) }
+    if results === apps {
+      keepUnfinished(outcome)
+      showFound()
+    }
     if outcome.failed.contains(where: { $0.reason == .permission }) {
       Task { await recheck(all: true) }
     }
@@ -622,6 +670,7 @@ struct ReviewFilter {
     switch reason {
     case .changed: l("Changed after review", "تغيّر بعد المراجعة")
     case .permission: l("Access denied", "الإذن مرفوض")
+    case .finder: l("Finder was not allowed", "لم يُسمح باستخدام فايندر")
     case .other(let text): text
     }
   }
@@ -731,18 +780,15 @@ struct ReviewFilter {
       }
     }
   }
-  func choose(_ app: Bool = false) -> URL? {
+  func choose() -> URL? {
     let p = NSOpenPanel()
-    p.canChooseDirectories = !app
-    p.canChooseFiles = app
+    p.canChooseDirectories = true
+    p.canChooseFiles = false
     p.allowsMultipleSelection = false
-    if app {
-      p.allowedContentTypes = [.applicationBundle]
-      p.directoryURL = URL(fileURLWithPath: "/Applications")
-    }
     return p.runModal() == .OK ? p.url : nil
   }
   func showFound() {
+    if page == .apps, jobPage == .apps, app != nil, apps.scan != nil { path = [.app] }
     guard page == .find, jobPage == .find, find.finished == nil, find.scan != nil else { return }
     path = [.found]
   }
@@ -776,13 +822,32 @@ struct ReviewFilter {
         installed = true
         await self.say(id, looking)
       }
-      return (try tool.review(folder, policy: policy), installed)
+      return (
+        try tool.review(folder, policy: policy) { pace in
+          Task { @MainActor in self.keep(id, pace) }
+        }, installed
+      )
     } done: { result, installed in
       if installed { self.installed(release) }
       self.find.show(self.allowed(result))
       self.showFound()
       self.record("find", String(result.files.count), bytes: result.total)
     }
+  }
+  // Reports arrive in their own tasks, so an older one may come last.
+  func keep(_ id: UUID, _ new: Pace) {
+    guard token == id, busy else { return }
+    if let pace, pace.phase == new.phase, pace.total == new.total, pace.done > new.done { return }
+    if let pace, [.known, .deep, .sizing].contains(new.phase),
+      pace.phase.rawValue > new.phase.rawValue
+    {
+      return
+    }
+    if new.phase == .known { places = new.total ?? 0 }
+    pace = new
+  }
+  func of(_ done: Int, _ total: Int) -> String {
+    number(done) + l(" of ", " من ") + number(total)
   }
   func say(_ id: UUID, _ text: String) { if token == id, busy { step = text } }
   func folderName(_ url: URL) -> String {
@@ -832,12 +897,10 @@ struct ReviewFilter {
   }
   func preview(_ tool: Tool) {
     guard !busy, !disabled.contains(tool.engine.rawValue) else { return }
-    let url = tool == .uninstall ? choose(true) : nil
-    if tool == .uninstall && url == nil { return }
     let page = page
     taskTitle = l(tool.title.0, tool.title.1)
     run(on: page) {
-      try tool.fetch(url)
+      try tool.fetch(nil)
     } done: { value in
       self.report = value
     }

@@ -32,12 +32,23 @@ enum Access {
     return readdir(handle) == nil && refused() ? .denied : .allowed
   }
 
-  // Only an app with Full Disk Access can open this file. Trying never brings up a question.
+  // Only an app with Full Disk Access can open these. Trying never brings up a question.
+  // macOS 27 no longer keeps the first one there, so a missing place says nothing and the next
+  // one is tried.
   static var full: Bool {
-    let file = Darwin.open(
-      NSHomeDirectory() + "/Library/Application Support/com.apple.TCC/TCC.db", O_RDONLY)
-    if file >= 0 { close(file) }
-    return file >= 0
+    full(
+      NSHomeDirectory(), ["Library/Application Support/com.apple.TCC/TCC.db", ".Trash"])
+  }
+  static func full(_ home: String, _ places: [String]) -> Bool {
+    for place in places {
+      let file = Darwin.open(home + "/" + place, O_RDONLY)
+      if file >= 0 {
+        close(file)
+        return true
+      }
+      if errno != ENOENT { return false }
+    }
+    return false
   }
 
   static let names = ["Downloads", "Documents", "Desktop"]
@@ -75,6 +86,7 @@ enum Access {
   enum Pane: String {
     case folders = "Privacy_FilesAndFolders"
     case disk = "Privacy_AllFiles"
+    case automation = "Privacy_Automation"
   }
   @MainActor static func openSettings(_ pane: Pane) {
     NSWorkspace.shared.open(

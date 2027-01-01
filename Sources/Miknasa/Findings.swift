@@ -98,7 +98,9 @@ extension Tool {
     }
   }
 
-  func review(_ folder: URL?, policy: FilePolicy) throws -> Scan {
+  func review(
+    _ folder: URL?, policy: FilePolicy, report: @escaping ReportPace = { _ in }
+  ) throws -> Scan {
     guard let kind = finds else { throw Failure.unsupported }
     return try EngineLock.shared(engine.root) {
       let exe = try engine.verified()
@@ -128,12 +130,13 @@ extension Tool {
           _ = try Runner.run(
             exe,
             [rawValue, "-d", real, "-T", "3", "-X", "-N", "-M", "-W", "-C", output.path]
-              + policy.excluded.flatMap { ["-e", $0.path] }, seconds: limit)
+              + policy.excluded.flatMap { ["-e", $0.path] }, seconds: limit,
+            watch: { if let pace = Pace.czkawka($0) { report(pace) } })
           suggestions = try CzkawkaList.parse(Data(contentsOf: output))
         }
       } catch Failure.timeout { throw Failure.timeout(folder: folder != nil) }
       var scan = try policy.review(suggestions, kind: kind, scope: scope)
-      if self == .broken { scan.files = try Damage.confirmed(scan.files) }
+      if self == .broken { scan.files = try Damage.confirmed(scan.files, report: report) }
       scan.source = .engine(self, scope)
       return scan
     }

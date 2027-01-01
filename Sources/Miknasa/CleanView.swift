@@ -410,7 +410,7 @@ struct Done: View {
       ) {
         Button(m.l("See Why", "اعرف السبب")) { details = true }.secondaryAction()
         Button(m.l("Back to the List", "العودة إلى القائمة")) { back() }.primaryAction()
-      }.sheet(isPresented: $details) { failures }
+      }.sheet(isPresented: $details) { NotMoved(m: m, lines: finished.failed) }
     } else {
       GeometryReader { area in
         ScrollView {
@@ -496,7 +496,7 @@ struct Done: View {
         }
       }
       .onAppear { withAnimation(.smooth(duration: 0.6)) { shown = true } }
-      .sheet(isPresented: $details) { failures }
+      .sheet(isPresented: $details) { NotMoved(m: m, lines: finished.failed) }
     }
   }
   var emptied: Bool { finished.emptied }
@@ -512,15 +512,21 @@ struct Done: View {
     results.finished = nil
     m.showFound()
   }
-  var failures: some View {
+}
+
+struct NotMoved: View {
+  let m: Model
+  let lines: [String]
+  @Environment(\.dismiss) private var dismiss
+  var body: some View {
     VStack(alignment: .leading, spacing: 14) {
       Text(m.l("Not moved", "لم تُنقل")).font(.page)
-      List(Array(finished.failed.enumerated()), id: \.offset) { _, line in
+      List(Array(lines.enumerated()), id: \.offset) { _, line in
         Text("\u{2068}" + line + "\u{2069}").textSelection(.enabled)
       }
       HStack {
         Spacer()
-        Button(m.l("Done", "تم")) { details = false }.primaryAction()
+        Button(m.l("Done", "تم")) { dismiss() }.primaryAction()
           .keyboardShortcut(.defaultAction)
       }
     }.padding(24).frame(width: 520, height: 360)

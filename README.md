@@ -35,6 +35,7 @@ and everything goes to the Trash, so you can change your mind.
 | | |
 |---|---|
 | 🧹 **Clean up** | App and browser temporary files, logs, old installers, developer files, and leftovers of removed apps |
+| 📦 **Remove apps** | An app together with its files. Your data stays unless you tick it |
 | 👯 **Duplicates** | Exact copies and photos that look alike. One copy always stays |
 | 🐘 **Large files** | The biggest files in any folder you choose |
 | 🗺️ **Storage map** | See what fills a folder, and press a block to look inside |
@@ -48,6 +49,14 @@ and everything goes to the Trash, so you can change your mind.
 ### Recommended, or up to you
 
 **Recommended** holds only temporary files and logs that apps make again. Everything else, such as developer files, old installers, and leftovers, is under **Up to you**, with a note about what removing it means.
+
+### Remove an app, and what it leaves
+
+Choose an app to see its files in three groups. **App and its files** go together, **Your data** stays unless you tick it, and **Check first** holds files that only look related. When macOS protects an app, macOS itself asks for your password. Some private folders stay locked until you turn on Full Disk Access, and Miknasa brings you back to finish.
+
+<div align="center">
+<img src="Site/en-app.png" width="760" alt="A sample app with its files in groups: the app and its files, your data, and files to check first">
+</div>
 
 ### Find extra copies
 
@@ -109,7 +118,7 @@ Miknasa covers the cleaning part of several paid apps. It does not try to do eve
 
 | If you use | For | Miknasa does this | Miknasa doesn't do this |
 |---|---|---|---|
-| [CleanMyMac](https://macpaw.com/cleanmymac) | Clearing junk | Temporary files, logs, old installers, leftovers | Malware removal and app updates |
+| [CleanMyMac](https://macpaw.com/cleanmymac) | Clearing junk | Temporary files, logs, old installers, leftovers, removing apps | Malware removal and app updates |
 | [Gemini 2](https://macpaw.com/gemini) | Duplicates | Exact copies and similar photos | Watching for new duplicates all the time |
 | [DaisyDisk](https://daisydiskapp.com) | Disk maps | A map of any folder | Deleting from the map |
 | Mole in Terminal | Cleaning with commands | The same search, in a window, with Trash | Mole's own commands still run in Terminal |
@@ -121,7 +130,7 @@ Mole's authors also make their own [Mac app](https://mole.fit). These names belo
 No cleaner can promise that nothing will ever go wrong, so Miknasa is careful at every step:
 
 - **Nothing is selected for you.** You press, you see the list, and you confirm.
-- **Trash only.** Miknasa never deletes files for good, never empties the Trash, and never asks for your password.
+- **Trash only.** Miknasa never deletes files for good, never empties the Trash, and never asks for your password. For some apps, macOS itself may ask for it before they move.
 - **The tools only suggest.** When you clean up, Miknasa refuses documents, passwords, links, and system files even if a tool lists them. Your own files appear only when you search a folder for copies or large files.
 - **Everything is checked again** right before it moves. Caches are listed as they are when you confirm. Any other file that changed since the scan stays.
 - **Your own rules.** Add folders that Miknasa should never touch in Settings.

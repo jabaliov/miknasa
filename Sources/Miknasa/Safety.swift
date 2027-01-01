@@ -5,6 +5,8 @@ struct Candidate: Identifiable, Hashable, Codable, Sendable {
     case cache, log, installer
     // Suggested by an engine.
     case cleanup, duplicate, similar, large, emptyFolder, broken
+    // An app someone chose to remove, and a file it keeps elsewhere.
+    case app, leftover
     static let quick: Set<Kind> = [.cache, .log, .installer]
     var keepsOne: Bool { self == .duplicate || self == .similar }
   }
@@ -124,6 +126,10 @@ struct FilePolicy: Sendable {
       && path != library && !path.hasPrefix(library + "/")
   }
 
+  static let secrets: Set = [
+    ".ssh", ".gnupg", ".aws", ".azure", ".kube", ".docker", ".config", ".password-store",
+    ".Trash", ".claude", ".codex",
+  ]
   // Mole may suggest anything. Only disposable areas inside the home folder are accepted,
   // and never a whole top-level area such as all of Caches.
   func allowsCleanup(_ path: String) -> Bool {
@@ -141,12 +147,50 @@ struct FilePolicy: Sendable {
       default: return false
       }
     }
-    let secrets: Set = [
-      ".ssh", ".gnupg", ".aws", ".azure", ".kube", ".docker", ".config", ".password-store",
-      ".Trash", ".claude", ".codex",
-    ]
-    guard first.hasPrefix("."), !secrets.contains(first) else { return false }
+    guard first.hasPrefix("."), !Self.secrets.contains(first) else { return false }
     return parts.count >= (first == ".local" ? 4 : 2)
+  }
+  // Apps in the two Applications folders, or one folder deeper. The sample copy and the tests
+  // see only their own.
+  var appRoots: [URL] {
+    let own = home.appendingPathComponent("Applications")
+    return home.path == NSHomeDirectory() ? [URL(fileURLWithPath: "/Applications"), own] : [own]
+  }
+  func allowsApp(_ path: String) -> Bool {
+    appRoots.contains { root in
+      guard path.hasPrefix(root.path + "/") else { return false }
+      let parts = path.dropFirst(root.path.count + 1).split(separator: "/")
+      return (1...2).contains(parts.count) && parts.last!.hasSuffix(".app")
+        && !parts.dropLast().contains { $0.hasSuffix(".app") }
+    }
+  }
+  // Where an app may keep files of its own. Never a whole area, and never Apple's files,
+  // documents or the places that hold keys.
+  func allowsLeftover(_ path: String, folder: Bool) -> Bool {
+    guard path.hasPrefix(home.path + "/") else { return false }
+    let parts = path.dropFirst(home.path.count + 1).split(separator: "/").map(String.init)
+    guard let first = parts.first else { return false }
+    if first == "Library" {
+      let areas: Set = [
+        "Caches", "Logs", "Preferences", "Saved Application State", "HTTPStorages", "Cookies",
+        "Application Scripts", "LaunchAgents", "Application Support", "Containers",
+        "Group Containers", "WebKit",
+      ]
+      guard parts.count >= 3, areas.contains(parts[1]) else { return false }
+      let name = parts[2].lowercased()
+      let system: Set = [
+        "byhost", "diagnosticreports", "crashreporter", "mobilesync", "addressbook", "icloud",
+        "clouddocs", "dock", "callhistorydb",
+      ]
+      if system.contains(name), parts.count == 3 { return false }
+      return !name.hasPrefix(".") && !name.hasPrefix("com.apple.")
+        && !name.hasPrefix("group.com.apple.") && !["mobilesync", "addressbook"].contains(name)
+    }
+    guard first.hasPrefix("."), !Self.secrets.subtracting([".config"]).contains(first) else {
+      return false
+    }
+    let depth = first == ".config" || first == ".cache" ? 2 : first == ".local" ? 3 : 1
+    return parts.count >= depth && (folder || parts.count > 1)
   }
   private func allowsFound(_ path: String, in scope: URL) -> Bool {
     guard path.hasPrefix(scope.path + "/"), allowsScope(path) else { return false }
@@ -179,20 +223,27 @@ struct FilePolicy: Sendable {
           || (0x202a...0x202e).contains($0.value) || (0x2066...0x2069).contains($0.value)
       })
     else { return nil }
-    if kind == .cleanup {
-      guard allowsCleanup(path) else { return nil }
-    } else {
+    switch kind {
+    case .cleanup: guard allowsCleanup(path) else { return nil }
+    case .app: guard allowsApp(path), scope?.path == path else { return nil }
+    // Checked again below, once it is known to be a file or a folder.
+    case .leftover: guard let scope, allowsApp(scope.path) else { return nil }
+    default:
       guard let scope, allowsFound(path, in: scope) else { return nil }
     }
     var s = stat()
-    guard lstat(path, &s) == 0, s.st_uid == getuid(),
+    // An app installed for all users belongs to the system. Finder moves it after asking.
+    guard lstat(path, &s) == 0, s.st_uid == getuid() || kind == .app && s.st_uid == 0,
       s.st_flags & UInt32(UF_IMMUTABLE | UF_APPEND) == 0
     else { return nil }
     let folder = s.st_mode & S_IFMT == S_IFDIR
+    if kind == .leftover, !allowsLeftover(path, folder: folder) { return nil }
     if folder {
-      guard kind == .cleanup || kind == .emptyFolder && isEmptyTree(path) else { return nil }
+      guard [.cleanup, .app, .leftover].contains(kind) || kind == .emptyFolder && isEmptyTree(path)
+      else { return nil }
     } else {
-      guard s.st_mode & S_IFMT == S_IFREG, s.st_nlink == 1, kind != .emptyFolder else { return nil }
+      guard s.st_mode & S_IFMT == S_IFREG, s.st_nlink == 1, ![.emptyFolder, .app].contains(kind)
+      else { return nil }
     }
     return Candidate(
       url: URL(fileURLWithPath: path, isDirectory: folder), kind: kind,
@@ -313,6 +364,8 @@ struct FilePolicy: Sendable {
   struct Outcome: Sendable {
     enum Reason: Sendable, Equatable {
       case changed, permission
+      // Finder could help, but the person did not let Miknasa use it.
+      case finder
       case other(String)
     }
     struct Failed: Sendable {
@@ -326,8 +379,11 @@ struct FilePolicy: Sendable {
   // `listed` is everything shown in the review, used to guarantee that one copy stays.
   // Nothing moves if any reviewed file changed. After that each file stands alone:
   // one failure is reported and the remaining approved files still move.
+  // `ask` gets what macOS refused to move and may move it another way. An app is asked about on
+  // its own, before its files. Everything else is asked about once, together.
   func apply(
-    _ plan: [Candidate], listed: [Candidate] = [], move: (URL) throws -> Void
+    _ plan: [Candidate], listed: [Candidate] = [], ask: (([URL]) -> Finder.Reply)? = nil,
+    move: (URL) throws -> Void
   ) throws -> Outcome {
     guard Set(plan.map(\.id)).count == plan.count else { throw Failure.verification }
     let planned = Set(plan.map(\.id))
@@ -339,12 +395,35 @@ struct FilePolicy: Sendable {
         throw Failure.lastCopy(file.url.lastPathComponent)
       }
     }
+    // The files of an app go only together with it, or after it is gone.
+    for file in plan where file.kind == .leftover {
+      guard let app = file.scope, planned.contains(app) || TrashBin.item(app.path) == nil else {
+        throw Failure.verification
+      }
+    }
     let changed = plan.filter { current($0) != $0 }
     guard changed.isEmpty else { throw Failure.changed(changed.map(\.url.lastPathComponent)) }
     var outcome = Outcome()
-    for file in plan {
+    var refused: [Candidate] = []
+    func help(_ files: [Candidate]) {
+      let ready = files.filter { current($0) == $0 }
+      let reply = ready.isEmpty ? .asked : ask?(ready.map(\.url))
+      for file in files {
+        if !ready.contains(file) {
+          outcome.failed.append(.init(file: file, reason: .changed))
+        } else if TrashBin.item(file.url.path) == nil {
+          outcome.moved.append(file)
+        } else {
+          outcome.failed.append(
+            .init(file: file, reason: reply == .refused ? .finder : .permission))
+        }
+      }
+    }
+    // The app goes first. If it has to stay, so does everything it needs.
+    for file in plan.filter({ $0.kind == .app }) + plan.filter({ $0.kind != .app }) {
       guard current(file) == file else {
         outcome.failed.append(.init(file: file, reason: .changed))
+        if file.kind == .app { break }
         continue
       }
       // Exact duplicates are compared byte by byte with a copy that stays.
@@ -363,10 +442,22 @@ struct FilePolicy: Sendable {
       } catch {
         let code = (error as? CocoaError)?.code
         let denied = code == .fileWriteNoPermission || code == .fileReadNoPermission
+        // One copy has to stay, and that is checked only right before a file moves.
+        if denied, ask != nil, !file.kind.keepsOne {
+          if file.kind == .app {
+            help([file])
+            if outcome.moved.isEmpty { break }
+          } else {
+            refused.append(file)
+          }
+          continue
+        }
         outcome.failed.append(
           .init(file: file, reason: denied ? .permission : .other(error.localizedDescription)))
+        if file.kind == .app { break }
       }
     }
+    if !refused.isEmpty { help(refused) }
     return outcome
   }
 }

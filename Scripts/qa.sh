@@ -37,4 +37,45 @@ for copy in "Downloads/Photos copy.zip" "Downloads/نسخة الصور.zip"; do
   [[ -f "$home/$copy" ]] || cp "$home/Downloads/Photos.zip" "$home/$copy"
 done
 mkdir -p "$home/Downloads/Empty folder"
+
+# Apps that do nothing, with files of their own. The numbers are megabytes, days since
+# it was opened (- for no record) and the version.
+app() {
+  local folder="$home/Applications/$1.app/Contents"
+  if [[ ! -d "$folder" ]]; then
+    mkdir -p "$folder/MacOS"
+    printf '#!/bin/sh\n' > "$folder/MacOS/app"
+    chmod +x "$folder/MacOS/app"
+    plutil -create xml1 "$folder/Info.plist"
+    plutil -insert CFBundleIdentifier -string "$2" "$folder/Info.plist"
+    plutil -insert CFBundleName -string "${1##*/}" "$folder/Info.plist"
+    plutil -insert CFBundleExecutable -string app "$folder/Info.plist"
+    plutil -insert CFBundlePackageType -string APPL "$folder/Info.plist"
+  fi
+  plutil -replace CFBundleShortVersionString -string "${5:-1.0}" "$folder/Info.plist"
+  data "Applications/$1.app/Contents/Resources/app.data" "$3"
+  [[ "$4" != - ]] || return 0
+  local when
+  when=$(printf '%08x' "$(($(date +%s) - $4 * 86400))")
+  xattr -wx 'com.apple.lastuseddate#PS' \
+    "${when:6:2}${when:4:2}${when:2:2}${when:0:2}000000000000000000000000" "$home/Applications/$1.app"
+}
+app "Example Studio" com.example.studio 64 760
+app "Sample Games" com.example.games 48 430
+app "Demo Meetings" com.example.meetings 31 2
+app "Example VPN" com.example.vpn 12 40
+app "Sample Notes" com.example.notes 9 1
+# The same app twice: once where one copy is in use, and once where nobody can tell.
+app "Sample Browser" com.example.browser 20 1 5.2
+app "More Apps/Sample Browser" com.example.browser 20 - 5.2
+app "Sample Editor" com.example.editor 7 - 1.149.0
+app "More Apps/Sample Editor" com.example.editor 6 - 1.99.3
+data "Library/Caches/com.example.browser/pages.data" 3
+mkdir -p "$home/Applications/Example VPN.app/Contents/Library/SystemExtensions/vpn.systemextension"
+data "Library/Caches/com.example.studio/preview.data" 18
+data "Library/Application Support/com.example.studio/project.data" 26
+data "Library/Application Support/Example Studio/shared.data" 2
+mkdir -p "$home/Library/Preferences"
+[[ -f "$home/Library/Preferences/com.example.studio.plist" ]] ||
+  plutil -create xml1 "$home/Library/Preferences/com.example.studio.plist"
 if [[ "${1:-}" != build ]]; then open "$base/MiknasaQA.app"; fi

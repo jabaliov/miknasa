@@ -17,13 +17,15 @@
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>0.8.1</string>
+	<string>0.9.0</string>
 	<key>CFBundleVersion</key>
-	<string>13</string>
+	<string>19</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>14.0</string>
 	<key>NSAppDataUsageDescription</key>
 	<string>To find temporary files that other apps left behind. Nothing moves until you approve it.</string>
+	<key>NSAppleEventsUsageDescription</key>
+	<string>So Finder can move an app you chose to the Trash when macOS wants your password for it.</string>
 	<key>NSAppleMusicUsageDescription</key>
 	<string>Only to find Apple Music’s temporary files. Your music is not touched, and you can refuse.</string>
 	<key>NSDesktopFolderUsageDescription</key>

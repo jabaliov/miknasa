@@ -71,7 +71,7 @@ struct Runner {
   // No shell. A private, bounded capture avoids blocking on a full output pipe.
   static func run(
     _ exe: URL, _ args: [String], codes: Set<Int32> = [0], seconds: TimeInterval = 180,
-    home: URL? = nil
+    home: URL? = nil, watch: ((String) -> Void)? = nil
   ) throws -> String {
     try Task.checkCancellation()
     let fm = FileManager.default
@@ -95,7 +95,9 @@ struct Runner {
     ]
     p.standardInput = FileHandle.nullDevice
     p.standardOutput = fd
-    p.standardError = FileHandle.nullDevice
+    let terminal = watch == nil ? nil : Terminal()
+    if terminal != nil { p.environment?["TERM"] = "xterm-256color" }
+    p.standardError = terminal?.inside ?? FileHandle.nullDevice
     try p.run()
     let pid = p.processIdentifier
     lock.withLock { _ = active.insert(pid) }
@@ -107,6 +109,15 @@ struct Runner {
       {
         ProcessTree(root: pid).stop()
         throw Task.isCancelled ? CancellationError() as Error : Failure.timeout(folder: false)
+      }
+      if let terminal {
+        let text = terminal.read()
+        if !text.isEmpty {
+          watch?(text)
+          // Comes back as soon as there is more, so the tool never waits for room.
+          terminal.wait()
+          continue
+        }
       }
       Thread.sleep(forTimeInterval: 0.06)
     }
@@ -177,6 +188,11 @@ enum Engine: String, CaseIterable, Identifiable, Sendable {
     static let folder: URL? =
       Bundle.main.bundleIdentifier?.hasPrefix("io.github.jabaliov.Miknasa.qa") == true
       ? Bundle.main.bundleURL.deletingLastPathComponent() : nil
+    // Plays a refusal by macOS for sample paths that contain one of these words.
+    static func denies(_ text: String) -> Bool {
+      (ProcessInfo.processInfo.environment["MIKNASA_DENY"] ?? "").split(separator: ",")
+        .contains { text.contains($0) }
+    }
   }
 #endif
 

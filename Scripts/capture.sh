@@ -16,6 +16,7 @@ for lang in en ar; do
   }
   size=1560
   take results MIKNASA_SCAN=1
+  take app MIKNASA_PAGE=5 MIKNASA_STATE=app
   take find MIKNASA_PAGE=1
   take copies MIKNASA_PAGE=1 MIKNASA_STATE=copies
   take storage MIKNASA_PAGE=2 MIKNASA_STATE=disk

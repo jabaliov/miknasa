@@ -110,9 +110,17 @@ final class IntegrationTests: XCTestCase {
       if engine == .cz {
         let samples = root.appendingPathComponent("samples")
         try FileManager.default.createDirectory(at: samples, withIntermediateDirectories: false)
-        for name in ["one", "two"] {
+        for name in ["one", "two"] + (0..<300).map(String.init) {
           try Data(repeating: 42, count: 20000).write(to: samples.appendingPathComponent(name))
         }
+        // The real tool still writes its progress the way it is read here.
+        var seen: [Pace] = []
+        _ = try Runner.run(
+          folder.appendingPathComponent(engine.binary),
+          ["dup", "-d", samples.path, "-T", "1", "-N", "-M", "-W", "-H"],
+          watch: { if let pace = Pace.czkawka($0) { seen.append(pace) } })
+        XCTAssertFalse(seen.isEmpty)
+        XCTAssertTrue(seen.allSatisfy { $0.done <= $0.total ?? .max })
         let output = try Runner.run(
           folder.appendingPathComponent(engine.binary), Tool.dup.arguments(samples), codes: [0, 11])
         XCTAssertTrue(output.contains("one") && output.contains("two"))

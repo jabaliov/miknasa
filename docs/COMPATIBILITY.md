@@ -6,8 +6,9 @@
 | Scan, Mole part | Mole `clean --dry-run`, read from `~/.config/mole/clean-list.txt` | Home folder only. Refused suggestions are counted, not listed. Folder sizes are Mole's estimates |
 | Czkawka searches | dup, image, video, big, empty-folders, broken as JSON | One chosen folder in the home folder or on an external drive. Similar video needs FFmpeg |
 | Review | Categories, search, sort, Quick Look, reveal, final list, revalidation, Trash | No permanent deletion, no emptying, no promise about bytes gained |
+| Remove apps | Apps in both Applications folders. Mole `uninstall --dry-run <app>` text, read strictly, then confirmed by identifier or Homebrew's list | Home folder files only. Apple apps are left out. Apps with their own uninstaller are sent to it. Moving apps owned by the system account goes through Finder and has not been tested |
 | Mole reports | analyze, status and history as JSON | Snapshots. No live polling |
-| Mole previews | optimize, uninstall, purge, slim | `--dry-run` text only, in English. Mole offers no structured list for these |
+| Mole previews | optimize, purge, slim | `--dry-run` text only, in English. Mole offers no structured list for these |
 | Mole interactive | Terminal session started by the user after typing MOLE | Mole's own prompts and rules apply |
 | Engine updates | Daily or on request. Same major version, at or above the tested one | Installs Miknasa's own copy only. Homebrew copies are never changed |
 | Assistants | MCP over standard input and output. See [MCP.md](MCP.md) | Trash needs a setting and confirmation |

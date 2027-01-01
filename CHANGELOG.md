@@ -1,5 +1,16 @@
 # Changes
 
+## 0.9.0
+
+- Remove Apps: choose an app and see everything it leaves on your Mac, in three groups. The app and its files go together, your data stays unless you tick it, and files that only look related are for you to check.
+- Apps you have not opened for over a year are shown first if you want them.
+- When an app is on your Mac twice, the list says where each copy is, which one you use and which is extra. Your data and settings stay with the other copy.
+- When macOS guards an app, Miknasa asks Finder to move it and macOS asks for your password, instead of leaving the work to you. Files that stay locked are remembered, with one clear step to finish.
+- Full Disk Access is recognised on macOS 27. Before, Miknasa said it was missing even when it was on.
+- Fixed: an open sheet stopped Miknasa from quitting, so Quit & Reopen in System Settings did nothing.
+- Searches show how many files were checked, and out of how many when that is known. Moving to the Trash shows the count too, and every wait shows its time.
+- Apps that work deep inside macOS, such as VPNs, are sent to their own way of removal.
+
 ## 0.8.1
 
 - Fixed: Broken files listed many files that open normally. Each one is now tried with the Mac's own tools, and only those that did not open are listed, with the reason.

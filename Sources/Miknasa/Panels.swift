@@ -177,9 +177,6 @@ struct ToolsView: View {
             ("Processor, memory and battery", "المعالج والذاكرة والبطارية"))
           heading(m.l("Apps", "التطبيقات")).padding(.top, 16)
           row(
-            .uninstall, .orange2,
-            ("Files that belong to an app you choose", "الملفات التابعة لتطبيق تختاره"))
-          row(
             .slim, .magenta5,
             ("Parts Apple silicon does not use", "أجزاء لا تستخدمها معالجات Apple"))
           heading(m.l("Advanced", "متقدم")).padding(.top, 16)

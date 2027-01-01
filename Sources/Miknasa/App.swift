@@ -50,9 +50,24 @@ enum AppLanguage {
 }
 
 @main enum Launcher {
+  // macOS refuses to quit an app while a sheet is open. System Settings quits and reopens
+  // Miknasa after a permission is turned on, often with the sheet that asked for it still open.
+  @MainActor static func letSheetsQuit() {
+    NotificationCenter.default.addObserver(
+      forName: NSWindow.willBeginSheetNotification, object: nil, queue: .main
+    ) { _ in
+      // The sheet is attached just after this.
+      Task { @MainActor in
+        for window in NSApp.windows {
+          window.attachedSheet?.preventsApplicationTerminationWhenModal = false
+        }
+      }
+    }
+  }
   static func main() {
     if CommandLine.arguments.contains("--mcp") { MCPServer.runAndExit() }
     AppLanguage.applyAtLaunch()
+    letSheetsQuit()
     Miknasa.main()
   }
 }
@@ -142,6 +157,17 @@ struct Miknasa: App {
       case "scanning":
         model.scanMac()
         try? await Task.sleep(for: .seconds(2))
+      // Only for a picture. Real searches of the samples end too soon.
+      case "searching":
+        model.busy = true
+        model.jobPage = .find
+        model.taskTitle = model.l(Tool.dup.title.0, Tool.dup.title.1)
+        model.step = model.l("Looking in ", "البحث في ") + model.folderName(model.folder)
+        model.pace = Pace(
+          phase: ProcessInfo.processInfo.environment["MIKNASA_PACE"] == nil ? .comparing : .looking,
+          done: 831,
+          total: ProcessInfo.processInfo.environment["MIKNASA_PACE"] == nil ? 2_140 : nil)
+        try? await Task.sleep(for: .seconds(2))
       case "disk":
         model.measure(
           ProcessInfo.processInfo.environment["MIKNASA_FOLDER"].map {
@@ -197,6 +223,31 @@ struct Miknasa: App {
           model.refresh()
         }
         try? await Task.sleep(for: .seconds(1))
+      case "app", "appConfirm", "appMoved", "appLooking":
+        guard Sandbox.folder != nil else { break }
+        while model.installed == nil { try? await Task.sleep(for: .milliseconds(100)) }
+        let name = ProcessInfo.processInfo.environment["MIKNASA_APP"] ?? "Example Studio"
+        guard
+          let app = model.installed?.first(where: {
+            $0.name == name || $0.url.path.hasSuffix("/" + name + ".app")
+          })
+        else { break }
+        model.look(into: app)
+        try? await Task.sleep(for: .seconds(1))
+        if ProcessInfo.processInfo.environment["MIKNASA_STATE"] == "appLooking" { break }
+        while model.busy { try? await Task.sleep(for: .milliseconds(200)) }
+        try? await Task.sleep(for: .seconds(1))
+        if ProcessInfo.processInfo.environment["MIKNASA_STATE"] == "appMoved" {
+          // Really moves the sample app and what is surely its own, into the sample Trash only.
+          let files = model.apps.scan?.files.filter { $0.group == AppPart.sure.rawValue } ?? []
+          model.prepare(files, from: model.apps) { model.remove(app, $0.files) }
+          try? await Task.sleep(for: .seconds(2))
+          if ProcessInfo.processInfo.environment["MIKNASA_THEN"] == "finish" {
+            model.finishing = model.unfinished.first?.app
+            try? await Task.sleep(for: .seconds(1))
+          }
+          if ProcessInfo.processInfo.environment["MIKNASA_THEN"] == "list" { model.leaveApp() }
+        }
       case "share":
         model.sharing = true
         try? await Task.sleep(for: .seconds(1))
@@ -206,7 +257,9 @@ struct Miknasa: App {
       case "chosen": model.clean.selection = Set(model.clean.groups.last?.files.map(\.id) ?? [])
       default: break
       }
-      if !["scanning", "asking"].contains(ProcessInfo.processInfo.environment["MIKNASA_STATE"]) {
+      if !["scanning", "searching", "asking", "appLooking"].contains(
+        ProcessInfo.processInfo.environment["MIKNASA_STATE"])
+      {
         while model.busy { try? await Task.sleep(for: .milliseconds(200)) }
         try? await Task.sleep(for: .seconds(1))
       }
@@ -215,17 +268,25 @@ struct Miknasa: App {
       typealias Picture =
         @convention(c) (CGRect, UInt32, UInt32, UInt32) -> Unmanaged<CGImage>?
       if let window = NSApp.windows.first(where: { $0.isVisible && $0.frame.width > 800 }),
-        let shown = Optional(window.attachedSheet ?? window),
-        let symbol = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGWindowListCreateImage"),
-        let image = unsafeBitCast(symbol, to: Picture.self)(
-          .null, 1 << 3, UInt32(shown.windowNumber), 1 << 0 | 1 << 3)?.takeRetainedValue()
+        let symbol = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGWindowListCreateImage")
       {
-        try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?.write(
-          to: URL(fileURLWithPath: path), options: .withoutOverwriting)
+        let take = unsafeBitCast(symbol, to: Picture.self)
+        // The sheet when there is one, unless the system draws it somewhere else.
+        let image = [window.attachedSheet, window].compactMap { $0 }.lazy.compactMap {
+          take(.null, 1 << 3, UInt32($0.windowNumber), 1 << 0 | 1 << 3)?.takeRetainedValue()
+        }.first
+        try? image.flatMap {
+          NSBitmapImageRep(cgImage: $0).representation(using: .png, properties: [:])
+        }?.write(to: URL(fileURLWithPath: path), options: .withoutOverwriting)
       }
       model.introduction = nil
       model.helping = false
+      model.finishing = nil
       model.sharing = false
+      // A sheet owned by a page would keep this copy open.
+      for window in NSApp.windows {
+        if let sheet = window.attachedSheet { window.endSheet(sheet) }
+      }
       try? await Task.sleep(for: .milliseconds(600))
       NSApp.terminate(nil)
     }

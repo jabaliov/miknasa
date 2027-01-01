@@ -456,7 +456,7 @@ actor MCPServer {
       let reason =
         switch failure.reason {
         case .changed: "changed"
-        case .permission: "access denied"
+        case .permission, .finder: "access denied"
         case .other(let text): text
         }
       return ["path": failure.file.url.path, "reason": reason]

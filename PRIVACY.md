@@ -8,6 +8,9 @@ Miknasa has no account, no ads, no analytics, and no server.
 - A list of what Miknasa moved to the Trash is kept in the same folder until those files leave the Trash. It is used to remind you to empty it, and to count what was deleted.
 - The total you cleaned is kept there too, as two numbers: the size and the number of items. It has no file names. You can erase it with **History > Clear History and Total**.
 - The share window makes its QR code and message on your Mac. Nothing is sent until you choose where to send it, and the message has no file names.
+- The list of your apps is read when you open **Remove Apps** and is not saved or sent. The list that says where apps keep their files comes inside Miknasa.
+- If macOS keeps some files of a removed app locked, the name of that app and the paths of those files are kept in the same folder until they are gone or you choose **Keep These Files**.
+- When an app needs an administrator, Miknasa asks Finder to move it, and macOS asks for your password. Miknasa never sees it.
 - Your settings, the folders you excluded, and a summary of your last 30 activities are saved in the app's settings file. You can clear the summaries in **History**.
 - Mole and Czkawka are kept in `~/Library/Application Support/Miknasa`. Mole also writes its own list of results in `~/.config/mole`.
 

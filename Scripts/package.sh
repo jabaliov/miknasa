@@ -19,6 +19,8 @@ xcrun vtool -set-build-version macos 14.0 "$(xcrun --show-sdk-version)" -replace
   -output "$folder/MacOS/Miknasa" "$bin/Miknasa" 2>/dev/null
 chmod +x "$folder/MacOS/Miknasa"
 cp Scripts/Info.plist "$folder/"
+# The Homebrew license asks for its notice beside the data.
+cp Scripts/casks.json THIRD_PARTY.md "$folder/Resources/"
 for lang in ar en; do
   mkdir -p "$folder/Resources/$lang.lproj"
   cp Scripts/"$lang".strings "$folder/Resources/$lang.lproj/InfoPlist.strings"
@@ -39,7 +41,8 @@ if [[ "$config" == release && -f "$keys/signing.keychain-db" ]]; then
     security list-keychains -d user | sed -E 's/^ *"(.*)"$/\1/')
   trap 'security list-keychains -d user -s "${before[@]}"' EXIT
   security list-keychains -d user -s "${before[@]}" "$chain"
-  codesign --force --options runtime --timestamp=none --keychain "$chain" -s "$id" "$app"
+  codesign --force --options runtime --entitlements Scripts/Miknasa.entitlements \
+    --timestamp=none --keychain "$chain" -s "$id" "$app"
 else
   codesign --force --sign - "$app"
 fi

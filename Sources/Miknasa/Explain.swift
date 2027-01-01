@@ -122,6 +122,27 @@ extension Page {
               "الملفات المتطابقة أسهل ما يمكن تنظيفه، لأن نسخة واحدة تبقى دائمًا."
             )),
         ]
+      case .apps:
+        [
+          line(
+            "app.badge.checkmark", ("The app and its files", "التطبيق وملفاته"),
+            (
+              "Go together. Only files that are surely its own are in this group.",
+              "تُزال معًا. لا تضم هذه المجموعة إلا ما تأكدنا أنه يخص التطبيق."
+            )),
+          line(
+            "person.crop.square", ("Your data stays", "بياناتك تبقى"),
+            (
+              "Projects, accounts and saved work stay unless you tick them.",
+              "تبقى مشاريعك وحساباتك وأعمالك المحفوظة ما لم تحددها."
+            )),
+          line(
+            "trash", ("You can go back", "يمكنك التراجع"),
+            (
+              "Everything goes to the Trash. Put it back from there until you empty it.",
+              "ينتقل كل شيء إلى السلة. استرجعه منها ما لم تُفرغها."
+            )),
+        ]
       case .disk:
         [
           line(

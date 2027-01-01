@@ -10,9 +10,12 @@ import UniformTypeIdentifiers
 enum Damage: String, Sendable {
   case empty, webPage, unreadable
 
-  static func confirmed(_ files: [Candidate]) throws -> [Candidate] {
-    try files.compactMap { file in
+  static func confirmed(
+    _ files: [Candidate], report: ReportPace = { _ in }
+  ) throws -> [Candidate] {
+    try files.enumerated().compactMap { n, file in
       try Task.checkCancellation()
+      report(Pace(phase: .comparing, done: n + 1, total: files.count))
       guard let damage = try autoreleasepool(invoking: { try find(file.url) }) else { return nil }
       var file = file
       // The group travels with the file through every later check.
