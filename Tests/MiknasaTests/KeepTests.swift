@@ -115,6 +115,10 @@ final class KeepTests: XCTestCase {
     XCTAssertEqual(TrashBin.look(home.url.appendingPathComponent("none"), kept: kept).count, 0)
   }
 
+  func testTestsNeverTouchTheRealList() {
+    XCTAssertFalse(Keep.folder.path.contains("Application Support"))
+  }
+
   func testReminderOnlyWhenItMatters() {
     XCTAssertFalse(TrashBin(count: 3, bytes: 900, whole: true).matters(full: true))
     XCTAssertTrue(TrashBin(count: 1, bytes: 5_000_000, whole: true).matters(full: false))

@@ -5,7 +5,15 @@ import Foundation
 enum Keep {
   static let soon: TimeInterval = 86_400
   static let limit: TimeInterval = 7 * 86_400
-  static var folder: URL { Engine.mole.root.deletingLastPathComponent() }
+  static var folder: URL {
+    #if DEBUG
+      // Tests must never leave their sample files in the real app's list.
+      if NSClassFromString("XCTestCase") != nil {
+        return FileManager.default.temporaryDirectory.appendingPathComponent("MiknasaTests")
+      }
+    #endif
+    return Engine.mole.root.deletingLastPathComponent()
+  }
   static func read<T: Decodable>(_ type: T.Type, _ name: String, in folder: URL) -> T? {
     guard let data = try? Data(contentsOf: folder.appendingPathComponent(name)) else { return nil }
     return try? JSONDecoder().decode(type, from: data)
