@@ -17,26 +17,26 @@
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>0.7.0</string>
+	<string>0.8.0</string>
 	<key>CFBundleVersion</key>
-	<string>7</string>
+	<string>11</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>14.0</string>
+	<key>NSAppDataUsageDescription</key>
+	<string>To find temporary files that other apps left behind. Nothing moves until you approve it.</string>
+	<key>NSAppleMusicUsageDescription</key>
+	<string>Only to find Apple Music’s temporary files. Your music is not touched, and you can refuse.</string>
 	<key>NSDesktopFolderUsageDescription</key>
 	<string>To find files you can clean, extra copies and large files. Nothing moves until you approve it.</string>
 	<key>NSDocumentsFolderUsageDescription</key>
 	<string>To find files you can clean, extra copies and large files. Nothing moves until you approve it.</string>
 	<key>NSDownloadsFolderUsageDescription</key>
 	<string>To find old installers, extra copies and large files. Nothing moves until you approve it.</string>
-	<key>NSRemovableVolumesUsageDescription</key>
-	<string>To look for extra copies and large files on the drive you chose. Nothing moves until you approve it.</string>
-	<key>NSNetworkVolumesUsageDescription</key>
-	<string>To look for extra copies and large files in the shared folder you chose. Nothing moves until you approve it.</string>
-	<key>NSAppleMusicUsageDescription</key>
-	<string>Only to find Apple Music’s temporary files. Your music is not touched, and you can refuse.</string>
-	<key>NSAppDataUsageDescription</key>
-	<string>To find temporary files that other apps left behind. Nothing moves until you approve it.</string>
 	<key>NSHumanReadableCopyright</key>
 	<string>© Mohammed Jabali · @jabaliov</string>
+	<key>NSNetworkVolumesUsageDescription</key>
+	<string>To look for extra copies and large files in the shared folder you chose. Nothing moves until you approve it.</string>
+	<key>NSRemovableVolumesUsageDescription</key>
+	<string>To look for extra copies and large files on the drive you chose. Nothing moves until you approve it.</string>
 </dict>
 </plist>

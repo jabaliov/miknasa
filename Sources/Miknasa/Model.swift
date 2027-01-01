@@ -66,6 +66,8 @@ struct ReviewFilter {
     let bytes: UInt64
     let failed: [String]
     var moved: [Candidate] = []
+    // Everything from this clean up left the Trash for good, so its space is back.
+    var emptied = false
   }
   // Grouped once for each change. Sorting thousands of paths on every click would be felt.
   var scan: Scan? { didSet { groups = Scan.groups(scan?.files ?? []) } }
@@ -200,9 +202,7 @@ struct ReviewFilter {
   var excluded = UserDefaults.standard.stringArray(forKey: "exclude") ?? [] {
     didSet {
       UserDefaults.standard.set(excluded, forKey: "exclude")
-      clean.show(nil)
-      find.show(nil)
-      LastScan.save(nil)
+      hideExcluded()
     }
   }
   nonisolated static func userFolder(_ name: String) -> URL { home.appendingPathComponent(name) }
@@ -224,21 +224,38 @@ struct ReviewFilter {
   }
   var bin = TrashBin()
   var binWaits: Bool { bin.matters(full: full > 0.9) }
-  // Everything from the last clean up left the Trash for good, so its space is back.
-  private(set) var emptied = false
+  // What was deleted for good since the first time, and the small window that tells others.
+  var saved = Saved.load()
+  var sharing = false
   private var looking: Task<Void, Never>?
   func lookInTrash() {
     looking?.cancel()
-    let moved = clean.finished?.moved ?? []
+    let pages = [clean, find]
+    let moved = pages.map { $0.finished?.moved ?? [] }
     looking = Task {
-      let (bin, back) = await Task.detached(priority: .utility) {
+      let (bin, saved, back) = await Task.detached(priority: .utility) {
+        let bin = TrashBin.look()
         // Put back by hand is not the same as emptied.
-        (TrashBin.look(), moved.contains { TrashBin.item($0.url.path)?.st_ino == $0.inode })
+        let back = moved.map { $0.contains { TrashBin.item($0.url.path)?.st_ino == $0.inode } }
+        return (bin, Saved.load(), back)
       }.value
       guard !Task.isCancelled else { return }
+      let leaving = bin.ours > 0 && bin.ours < self.bin.ours
       self.bin = bin
-      emptied = !moved.isEmpty && bin.ours == 0 && bin.count == 0 && !back
+      self.saved = saved
+      for (i, page) in pages.enumerated() where page.finished?.moved.isEmpty == false {
+        page.finished?.emptied = bin.ours == 0 && bin.count == 0 && !back[i]
+      }
+      // Finder is still emptying, so look again in a moment.
+      if leaving {
+        try? await Task.sleep(for: .seconds(2))
+        if !Task.isCancelled { lookInTrash() }
+      }
     }
+  }
+  func forgetSaved() {
+    Saved.forget()
+    saved = Saved()
   }
   func reopen() {
     AppLanguage.restart {
@@ -279,17 +296,25 @@ struct ReviewFilter {
       : usualScan > 0 ? l("less than a minute", "أقل من دقيقة") : l("a few minutes", "بضع دقائق")
   }
   // Brings the chosen files up to date, then hands them over for approval.
-  func prepare(_ files: [Candidate], then show: @escaping (TrashPlan) -> Void) {
+  func prepare(
+    _ files: [Candidate], from results: Results, then show: @escaping (TrashPlan) -> Void
+  ) {
     let policy = policy
+    let listed = results.scan?.files ?? []
     Task {
-      let ready = await Task.detached(priority: .userInitiated) { policy.ready(files) }.value
-      let now = Dictionary(uniqueKeysWithValues: ready.map { ($0.id, $0) })
-      let left = Set(files.map(\.id)).subtracting(now.keys)
-      if ready != files, var scan = clean.scan {
-        scan.files = scan.files.compactMap { left.contains($0.id) ? nil : now[$0.id] ?? $0 }
-        clean.scan = scan
-        clean.selection.subtract(left)
-        LastScan.save(scan)
+      let (ready, stays) = await Task.detached(priority: .userInitiated) {
+        policy.ready(files, listed: listed)
+      }.value
+      let now = Dictionary(uniqueKeysWithValues: (ready + stays).map { ($0.id, $0) })
+      let left = Set(files.map(\.id)).subtracting(ready.map(\.id))
+      if var scan = results.scan {
+        scan.files = Self.stillGrouped(
+          scan.files.compactMap { left.contains($0.id) ? nil : now[$0.id] ?? $0 })
+        if scan.files != results.scan?.files {
+          results.scan = scan
+          results.selection.subtract(left)
+          if results === clean { LastScan.save(scan) }
+        }
       }
       if ready.isEmpty {
         notice = l(
@@ -523,6 +548,30 @@ struct ReviewFilter {
     }
     return result
   }
+  // Takes out only what the excluded folders hold. The rest of the results and the choices stay.
+  private func hideExcluded() {
+    for results in [clean, find] {
+      guard let scan = results.scan else { continue }
+      var left = allowed(scan)
+      guard left.files.count != scan.files.count else { continue }
+      left.files = Self.stillGrouped(left.files)
+      let ids = Set(left.files.map(\.id))
+      // Close an open list only when nothing would be left in it.
+      if left.files.isEmpty { path = [] }
+      if left.files.isEmpty, results.finished == nil {
+        results.show(nil)
+      } else {
+        results.scan = left
+        results.selection.formIntersection(ids)
+      }
+      if results === clean { LastScan.save(left) }
+    }
+  }
+  // One file left in a group is no longer a duplicate.
+  nonisolated static func stillGrouped(_ files: [Candidate]) -> [Candidate] {
+    let groups = Dictionary(grouping: files.filter(\.kind.keepsOne), by: \.group)
+    return files.filter { !$0.kind.keepsOne || groups[$0.group]!.count > 1 }
+  }
   func submit(_ plan: [Candidate], from results: Results) {
     let policy = policy
     let listed = results.scan?.files ?? []
@@ -553,11 +602,7 @@ struct ReviewFilter {
     let moved = Set(outcome.moved.map(\.id))
     let bytes = outcome.moved.reduce(0) { $0 + $1.bytes }
     results.scan?.files.removeAll { moved.contains($0.id) }
-    // One file left in a group is no longer a duplicate.
-    if let files = results.scan?.files {
-      let groups = Dictionary(grouping: files.filter(\.kind.keepsOne), by: \.group)
-      results.scan?.files.removeAll { $0.kind.keepsOne && groups[$0.group]!.count < 2 }
-    }
+    if let files = results.scan?.files { results.scan?.files = Self.stillGrouped(files) }
     // What failed stays listed and selected, so it can be reviewed again.
     results.selection = Set(outcome.failed.map(\.file.id))
     results.filter = ReviewFilter()
@@ -565,7 +610,6 @@ struct ReviewFilter {
       count: moved.count, bytes: bytes,
       failed: outcome.failed.map { $0.file.url.lastPathComponent + " · " + reason($0.reason) },
       moved: outcome.moved)
-    emptied = false
     if results === clean { LastScan.save(results.scan) }
     if outcome.failed.contains(where: { $0.reason == .permission }) {
       Task { await recheck(all: true) }

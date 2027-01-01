@@ -273,7 +273,7 @@ struct FileList: View {
             let extras = chosen.isEmpty && files.first?.kind == .duplicate
             Button {
               if extras { results.selectExtraCopies() }
-              plan = TrashPlan(files: results.selected)
+              m.prepare(results.selected, from: results) { plan = $0 }
             } label: {
               Text(
                 extras
@@ -288,7 +288,7 @@ struct FileList: View {
           }
         }
       }
-      .sheet(item: $plan) { ConfirmTrash(m: m, results: results, files: $0.files) }
+      .sheet(item: $plan) { ConfirmTrash(m: m, results: results, files: $0.files, left: $0.left) }
       .quickLookPreview($look)
   }
 

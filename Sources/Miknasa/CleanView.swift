@@ -209,7 +209,7 @@ private struct Found: View {
           }
         } trailing: {
           Button {
-            m.prepare(chosen) { plan = $0 }
+            m.prepare(chosen, from: results) { plan = $0 }
           } label: {
             Text(
               (selected.isEmpty && !recommended.isEmpty
@@ -453,6 +453,9 @@ struct Done: View {
                   Button(m.l("Open Trash", "فتح السلة")) { m.openTrash() }.primaryAction()
                     .keyboardShortcut(.defaultAction)
                 }
+              } else if m.saved.worthShowing {
+                Divider()
+                SavedRow(m: m, last: finished.bytes)
               }
             }.card(20)
             if !finished.failed.isEmpty {
@@ -496,7 +499,7 @@ struct Done: View {
       .sheet(isPresented: $details) { failures }
     }
   }
-  var emptied: Bool { cleaning && m.emptied }
+  var emptied: Bool { finished.emptied }
   // The rest of a clean up waits for later. A folder search starts over.
   func leave() {
     if cleaning, results.scan?.files.isEmpty == false {

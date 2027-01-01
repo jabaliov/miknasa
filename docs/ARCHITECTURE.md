@@ -23,7 +23,8 @@
 | MCPServer.swift | Protocol, background scans and assistant tools |
 | Tools.swift | Read-only arguments and reports |
 | Buckets.swift | Plain-language categories, and which ones may be recommended |
-| Keep.swift | The last scan, the files moved to the Trash, and bringing an older list up to date |
+| Keep.swift | The last scan, the files moved to the Trash, the total cleaned, and bringing an older list up to date |
+| Share.swift | The total cleaned, and the share window with its QR code and message |
 | Model.swift | State of both result lists and of the running job |
 | Workspace.swift | Window, sidebar, navigation path and progress |
 | Design.swift | Text sizes, category colors, buttons, tiles, the segmented bar, steps, empty pages and the explanation button |
@@ -37,6 +38,7 @@
 - Cleanup accepts disposable areas inside the home folder. Documents, credentials, other users, system locations, links and hard links are refused and counted for the user.
 - Folder searches stay inside the chosen folder and skip Library, hidden folders, app bundles and media libraries.
 - Duplicate and similar groups keep at least one copy. Exact duplicates are compared byte by byte with a kept copy before moving.
+- An item counts as cleaned, at its full size, only when a moved item no longer exists on its disk. An item that left the Trash but still has its file number was put back. An unconnected disk is not counted yet. Each item is counted once, under a file lock.
 - Engines run with argument arrays. Cancelling stops the whole process tree.
 
 - Recommended is limited to evident cache and log locations. Anything else goes under Up to you. The one-press buttons choose on the user's request and always open the confirmation.

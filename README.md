@@ -42,6 +42,7 @@ and everything goes to the Trash, so you can change your mind.
 | 🔄 **Tools kept up to date** | New versions of Mole and Czkawka are checked and tried before they replace the old ones |
 | 🤖 **Works with assistants** | Ask Claude, or another MCP app, to scan for you |
 | 🕓 **Clean at your own pace** | Results stay for a week, and a reminder shows what still waits in the Trash |
+| 🎉 **See how much you cleaned** | The total size of everything you deleted for good, and a QR code to share the app |
 | 🌍 **English and Arabic** | Both complete, with a real right-to-left window |
 
 ### Recommended, or up to you

@@ -153,6 +153,21 @@ struct Miknasa: App {
         model.folder = Model.home
         model.search(.dup)
         proceed()
+      case "copiesMoved":
+        // Searches the samples, previews a copy that stays, then moves the extra ones.
+        guard Sandbox.folder != nil else { break }
+        model.folder = Model.home
+        model.search(.dup)
+        proceed()
+        while model.busy { try? await Task.sleep(for: .milliseconds(200)) }
+        model.find.selectExtraCopies()
+        for file in model.find.scan?.files ?? [] where !model.find.selection.contains(file.id) {
+          setxattr(file.url.path, "com.apple.lastuseddate#PS", "now", 3, 0, 0)
+        }
+        model.prepare(model.find.selected, from: model.find) {
+          model.submit($0.files, from: model.find)
+        }
+        try? await Task.sleep(for: .seconds(2))
       case "done":
         let files = model.clean.groups.filter(\.bucket.recommended).flatMap(\.files)
         model.clean.finished = .init(
@@ -161,7 +176,9 @@ struct Miknasa: App {
       case "moved":
         // Really moves the recommended samples, into the sample Trash only.
         guard Sandbox.folder != nil else { break }
-        model.prepare(model.clean.groups.filter(\.bucket.recommended).flatMap(\.files)) {
+        model.prepare(
+          model.clean.groups.filter(\.bucket.recommended).flatMap(\.files), from: model.clean
+        ) {
           model.submit($0.files, from: model.clean)
         }
         try? await Task.sleep(for: .seconds(2))
@@ -169,9 +186,15 @@ struct Miknasa: App {
           model.clean.finished = nil
         }
         if ProcessInfo.processInfo.environment["MIKNASA_THEN"] == "emptied" {
-          try? FileManager.default.removeItem(at: TrashBin.folder)
+          let trash = TrashBin.folder
+          for name in (try? FileManager.default.contentsOfDirectory(atPath: trash.path)) ?? [] {
+            try? FileManager.default.removeItem(at: trash.appendingPathComponent(name))
+          }
           model.refresh()
         }
+        try? await Task.sleep(for: .seconds(1))
+      case "share":
+        model.sharing = true
         try? await Task.sleep(for: .seconds(1))
       case "old":
         model.clean.scan?.date = Date() - 3 * 86_400
@@ -198,6 +221,7 @@ struct Miknasa: App {
       }
       model.introduction = nil
       model.helping = false
+      model.sharing = false
       try? await Task.sleep(for: .milliseconds(600))
       NSApp.terminate(nil)
     }

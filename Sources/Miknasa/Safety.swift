@@ -17,6 +17,12 @@ struct Candidate: Identifiable, Hashable, Codable, Sendable {
   var group = ""
   var scope: URL?
   var id: URL { url }
+  // Opening or previewing a file makes macOS note the time on it, which moves `changed` and
+  // nothing else. The file itself is still the one that was reviewed.
+  func sameFile(as other: Candidate) -> Bool {
+    !isFolder && !other.isFolder && url == other.url && device == other.device
+      && inode == other.inode && bytes == other.bytes && modified == other.modified
+  }
 }
 
 struct Scan: Codable, Sendable {
@@ -321,7 +327,8 @@ struct FilePolicy: Sendable {
     let kept = Dictionary(
       grouping: listed.filter { $0.kind.keepsOne && !planned.contains($0.id) }, by: \.group)
     for file in plan where file.kind.keepsOne {
-      guard kept[file.group]?.contains(where: { current($0) == $0 }) == true else {
+      guard kept[file.group]?.contains(where: { current($0)?.sameFile(as: $0) == true }) == true
+      else {
         throw Failure.lastCopy(file.url.lastPathComponent)
       }
     }
@@ -336,7 +343,7 @@ struct FilePolicy: Sendable {
       // Exact duplicates are compared byte by byte with a copy that stays.
       if file.kind == .duplicate,
         kept[file.group]?.contains(where: {
-          current($0) == $0
+          current($0)?.sameFile(as: $0) == true
             && FileManager.default.contentsEqual(atPath: $0.url.path, andPath: file.url.path)
         }) != true
       {

@@ -213,7 +213,7 @@ struct ToolsView: View {
 struct HistoryView: View {
   let m: Model
   @State private var clearing = false
-  var empty: Bool { m.history.isEmpty && m.legacy.isEmpty }
+  var empty: Bool { m.history.isEmpty && m.legacy.isEmpty && !m.saved.worthShowing }
   struct Day: Identifiable {
     let id: Date
     let rows: [Activity]
@@ -312,26 +312,41 @@ struct HistoryView: View {
       .confirmationDialog(
         m.l("Clear the history?", "مسح السجل؟"), isPresented: $clearing
       ) {
-        Button(m.l("Clear History", "مسح السجل"), role: .destructive) {
-          m.history = []
-          m.legacy = []
-          for key in ["activity2", "history"] { UserDefaults.standard.removeObject(forKey: key) }
+        Button(m.l("Clear History", "مسح السجل"), role: .destructive) { clear() }
+        if m.saved.worthShowing {
+          Button(m.l("Clear History and Total", "مسح السجل والمجموع"), role: .destructive) {
+            clear()
+            m.forgetSaved()
+          }
         }
         Button(m.l("Cancel", "إلغاء"), role: .cancel) {}
       } message: {
         Text(m.l("Your files are not affected.", "لن تتأثر ملفاتك."))
       }
   }
+  func clear() {
+    m.history = []
+    m.legacy = []
+    for key in ["activity2", "history"] { UserDefaults.standard.removeObject(forKey: key) }
+  }
   // One number first. A chart only once there are days to compare.
   var total: some View {
     let cleaned = days.filter { $0.bytes > 0 }
     return VStack(alignment: .leading, spacing: 16) {
-      VStack(alignment: .leading, spacing: 2) {
-        Text(m.bytes(cleaned.reduce(0) { $0 + $1.bytes })).font(.hero)
-        Text(m.l("moved to the Trash recently", "نُقلت إلى السلة مؤخرًا")).font(.lead)
-          .foregroundStyle(.secondary)
-      }.accessibilityElement(children: .combine)
+      if m.saved.worthShowing {
+        SavedTotal(m: m)
+      } else {
+        VStack(alignment: .leading, spacing: 2) {
+          Text(m.bytes(cleaned.reduce(0) { $0 + $1.bytes })).font(.hero)
+          Text(m.l("moved to the Trash recently", "نُقلت إلى السلة مؤخرًا")).font(.lead)
+            .foregroundStyle(.secondary)
+        }.accessibilityElement(children: .combine)
+      }
       if cleaned.count > 1 {
+        if m.saved.worthShowing {
+          Text(m.l("Moved to the Trash by day", "ما نُقل إلى السلة كل يوم")).font(.detail)
+            .foregroundStyle(.secondary)
+        }
         Chart(cleaned) { item in
           BarMark(
             x: .value(m.l("Day", "اليوم"), item.id, unit: .day),
@@ -438,7 +453,7 @@ struct GeneralSettings: View {
   }
   var version: String {
     let info = Bundle.main.infoDictionary
-    return (info?["CFBundleShortVersionString"] as? String ?? "0.7.0") + " ("
+    return (info?["CFBundleShortVersionString"] as? String ?? "0.8.0") + " ("
       + (info?["CFBundleVersion"] as? String ?? "7") + ")"
   }
   var body: some View {

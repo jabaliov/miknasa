@@ -1,5 +1,12 @@
 # Changes
 
+## 0.8.0
+
+- See how much you cleaned with Miknasa, and how many items went. Only what was deleted from the Trash for good is counted. A file you put back is not. The total shows after you empty the Trash and at the top of History.
+- Share Miknasa with a QR code, a ready message or the Mac's own share menu. You choose whether the message says how much you cleaned.
+- Fixed: opening or previewing one file after a search stopped all the chosen copies from moving.
+- Fixed: changing the excluded folders cleared all your results. Now only the files in those folders leave the list.
+
 ## 0.7.0
 
 - Your last clean up scan stays for a week, even after you quit, so you can clean part of it now and the rest later. After one day a card suggests a new scan. Canceling a new scan keeps the earlier results.

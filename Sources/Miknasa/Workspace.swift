@@ -77,6 +77,7 @@ struct Workspace: View {
       IntroductionSheet(m: m, about: $0)
     }
     .sheet(isPresented: $m.helping) { AccessHelp(m: m, folders: m.blocked) }
+    .sheet(isPresented: $m.sharing) { ShareSheet(m: m) }
     .sheet(item: $m.report) { ReportPanel(m: m, report: $0) }
     .localized(m)
   }
