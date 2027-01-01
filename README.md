@@ -120,7 +120,7 @@ No cleaner can promise that nothing will ever go wrong, so Miknasa is careful at
 
 - **Nothing is selected for you.** You press, you see the list, and you confirm.
 - **Trash only.** Miknasa never deletes files for good, never empties the Trash, and never asks for your password.
-- **The tools only suggest.** Miknasa refuses documents, passwords, links, and system files even if a tool lists them.
+- **The tools only suggest.** When you clean up, Miknasa refuses documents, passwords, links, and system files even if a tool lists them. Your own files appear only when you search a folder for copies or large files.
 - **Everything is checked again** right before it moves. A file that changed since the scan stays.
 - **Your own rules.** Add folders that Miknasa should never touch in Settings.
 
