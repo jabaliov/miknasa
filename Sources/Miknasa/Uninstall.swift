@@ -21,29 +21,39 @@ struct InstalledApp: Identifiable, Hashable, Codable, Sendable {
     used.map { now.timeIntervalSince($0) > 365 * 86_400 } ?? false
   }
 
-  static func list(_ policy: FilePolicy) -> [InstalledApp] {
+  // Every app in the Applications folders: the ones that can go, and the rest with the reason.
+  static func survey(_ policy: FilePolicy) -> (apps: [InstalledApp], staying: [StayingApp]) {
     let fm = FileManager.default
     func inside(_ folder: URL) -> [URL] {
       (try? fm.contentsOfDirectory(
         at: folder, includingPropertiesForKeys: nil, options: .skipsHiddenFiles)) ?? []
     }
     var apps: [InstalledApp] = []
-    for root in policy.appRoots {
-      for item in inside(root) {
-        let near = item.pathExtension == "app" ? [item] : inside(item)
-        for url in near where url.pathExtension == "app" {
-          if Task.isCancelled { return apps }
-          if let app = InstalledApp(url, policy) { apps.append(app) }
+    var staying: [StayingApp] = []
+    func look(_ folder: URL, _ depth: Int) {
+      for url in inside(folder) {
+        if Task.isCancelled { return }
+        if url.pathExtension != "app" {
+          // A link to a folder would show the same apps twice.
+          if depth < 3, TrashBin.item(url.path).map({ $0.st_mode & S_IFMT == S_IFDIR }) == true {
+            look(url, depth + 1)
+          }
+        } else if let app = InstalledApp(url, policy) {
+          apps.append(app)
+        } else {
+          staying.append(StayingApp(url, policy))
         }
       }
     }
-    return apps
+    for root in policy.appRoots { look(root, 1) }
+    return (apps, staying)
   }
+  static func list(_ policy: FilePolicy) -> [InstalledApp] { survey(policy).apps }
   init?(_ url: URL, _ policy: FilePolicy) {
     let path = url.path
     guard policy.allowsApp(path), FilePolicy.canonical(path) == path,
       !policy.overlapsExclusion(path), let s = TrashBin.item(path), s.st_mode & S_IFMT == S_IFDIR,
-      let bundle = Self.identifier(url), !bundle.lowercased().hasPrefix("com.apple."),
+      let bundle = Self.identifier(url), !FilePolicy.keepsApple(bundle),
       !bundle.hasPrefix("io.github.jabaliov.Miknasa")
     else { return nil }
     let item = MDItemCreateWithURL(nil, url as CFURL)
@@ -63,10 +73,26 @@ struct InstalledApp: Identifiable, Hashable, Codable, Sendable {
   }
   // Read from the file itself. Bundle keeps what it read the first time.
   static func info(_ url: URL) -> [String: Any]? {
-    guard let data = try? Data(contentsOf: url.appendingPathComponent("Contents/Info.plist"))
+    let inner = wrapped(url)?.appendingPathComponent("Info.plist")
+    guard
+      let data = try? Data(contentsOf: inner ?? url.appendingPathComponent("Contents/Info.plist"))
     else { return nil }
     return try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any]
   }
+  // An iPhone or iPad app is one app inside a folder named Wrapper, with no Contents.
+  static func wrapped(_ url: URL) -> URL? {
+    let folder = url.appendingPathComponent("Wrapper")
+    guard TrashBin.item(url.appendingPathComponent("Contents").path) == nil,
+      let items = try? FileManager.default.contentsOfDirectory(atPath: folder.path)
+    else { return nil }
+    let apps = items.filter { $0.hasSuffix(".app") }
+    guard apps.count == 1, let app = apps.first.map(folder.appendingPathComponent),
+      TrashBin.item(app.path).map({ $0.st_mode & S_IFMT == S_IFDIR }) == true
+    else { return nil }
+    return app
+  }
+  var mobile: Bool { Self.wrapped(url) != nil }
+  var builds: Bool { bundle.lowercased() == "com.apple.dt.xcode" }
   static func identifier(_ url: URL) -> String? {
     guard let id = info(url)?["CFBundleIdentifier"] as? String,
       id.range(of: "^[A-Za-z0-9_-]+(\\.[A-Za-z0-9_-]+)+$", options: .regularExpression) != nil
@@ -141,6 +167,53 @@ struct InstalledApp: Identifiable, Hashable, Codable, Sendable {
   @MainActor var open: [NSRunningApplication] {
     NSWorkspace.shared.runningApplications.filter {
       $0.bundleURL.map { $0.path == url.path || $0.path.hasPrefix(url.path + "/") } == true
+    }
+  }
+}
+
+// An app that is on this Mac but is not offered, so that nothing is missing without a reason.
+struct StayingApp: Identifiable, Hashable, Sendable {
+  enum Reason: Sendable { case system, itself, apple, link, excluded, deep, unread }
+  let url: URL
+  let name: String
+  let reason: Reason
+  var id: URL { url }
+  init(_ url: URL, _ policy: FilePolicy) {
+    let bundle = InstalledApp.identifier(url)?.lowercased() ?? ""
+    let link = TrashBin.item(url.path).map { $0.st_mode & S_IFMT == S_IFLNK } == true
+    self.url = url
+    name = Self.title(url)
+    reason =
+      url.resolvingSymlinksInPath().path.hasPrefix("/System/")
+      ? .system
+      : bundle.hasPrefix("io.github.jabaliov.miknasa")
+        ? .itself
+        : link
+          ? .link
+          : policy.overlapsExclusion(url.path)
+            ? .excluded
+            : FilePolicy.keepsApple(bundle)
+              ? .apple : policy.allowsApp(url.path) ? .unread : .deep
+  }
+  private init(system url: URL) {
+    self.url = url
+    name = Self.title(url)
+    reason = .system
+  }
+  // The name Finder shows, such as Calendar in the language of the Mac.
+  static func title(_ url: URL) -> String {
+    let name = FileManager.default.displayName(atPath: url.path)
+    return name.hasSuffix(".app") ? String(name.dropLast(4)) : name
+  }
+  // Finder shows these in the same Applications folder, though they live in a locked one.
+  static func builtIn() -> [StayingApp] {
+    let root = URL(fileURLWithPath: "/System/Applications")
+    // Safari is kept apart, and its link in Applications is hidden.
+    let safari = URL(fileURLWithPath: "/System/Cryptexes/App/System/Applications")
+    return [root, root.appendingPathComponent("Utilities"), safari].flatMap { folder in
+      ((try? FileManager.default.contentsOfDirectory(
+        at: folder, includingPropertiesForKeys: nil, options: .skipsHiddenFiles)) ?? [])
+        .filter { $0.pathExtension == "app" }.map(StayingApp.init(system:))
     }
   }
 }

@@ -71,6 +71,21 @@ app "More Apps/Sample Browser" com.example.browser 20 - 5.2
 app "Sample Editor" com.example.editor 7 - 1.149.0
 app "More Apps/Sample Editor" com.example.editor 6 - 1.99.3
 data "Library/Caches/com.example.browser/pages.data" 3
+# Made-up apps with Apple's names, an iPad app, and some that are not offered.
+app "Sample Xcode" com.apple.dt.Xcode 17 3
+app "Sample iMovie" com.apple.iMovieApp 15 90
+app "Sample Safari" com.apple.Safari 2 -
+data "Library/Application Support/com.apple.iMovieApp/movie.data" 4
+data "Library/Caches/com.apple.iMovieApp/preview.data" 3
+if [[ ! -d "$home/Applications/Sample Drawing.app" ]]; then
+  app "Plain" com.example.drawing 11 -
+  mkdir -p "$home/Applications/Sample Drawing.app/Wrapper/Drawing.app"
+  mv "$home/Applications/Plain.app/Contents/"* "$home/Applications/Sample Drawing.app/Wrapper/Drawing.app/"
+  rm -r "$home/Applications/Plain.app"
+  ln -s Wrapper/Drawing.app "$home/Applications/Sample Drawing.app/WrappedBundle"
+fi
+[[ -L "$home/Applications/Sample Shortcut.app" ]] ||
+  ln -s "More Apps/Sample Editor.app" "$home/Applications/Sample Shortcut.app"
 mkdir -p "$home/Applications/Example VPN.app/Contents/Library/SystemExtensions/vpn.systemextension"
 data "Library/Caches/com.example.studio/preview.data" 18
 data "Library/Application Support/com.example.studio/project.data" 26

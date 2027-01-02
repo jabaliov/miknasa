@@ -164,9 +164,32 @@ struct FilePolicy: Sendable {
         && !parts.dropLast().contains { $0.hasSuffix(".app") }
     }
   }
-  // Where an app may keep files of its own. Never a whole area, and never Apple's files,
+  // Apps from Apple that the person installs and may remove. The rest belong to macOS.
+  static let optional: Set = [
+    "com.apple.dt.xcode", "com.apple.garageband10", "com.apple.imovieapp",
+    "com.apple.iwork.keynote", "com.apple.iwork.pages", "com.apple.iwork.numbers",
+    "com.apple.finalcut", "com.apple.motionapp", "com.apple.compressor", "com.apple.logic10",
+    "com.apple.mainstage3", "com.apple.playgrounds",
+  ]
+  static func keepsApple(_ bundle: String) -> Bool {
+    let id = bundle.lowercased()
+    return id.hasPrefix("com.apple.") && !optional.contains(id)
+  }
+  // A file named after Apple goes only with the one app it is named after. Once that app is in
+  // the Trash its identifier cannot be read, and only the apps above are left to match.
+  private func allowsApple(_ name: String, of app: URL?) -> Bool {
+    guard let app else { return false }
+    let own: Set<String>
+    if TrashBin.item(app.path) == nil {
+      own = Self.optional
+    } else {
+      own = Self.optional.intersection([InstalledApp.identifier(app)?.lowercased() ?? ""])
+    }
+    return own.contains { name == $0 || name.hasPrefix($0 + ".") }
+  }
+  // Where an app may keep files of its own. Never a whole area, never the files of macOS,
   // documents or the places that hold keys.
-  func allowsLeftover(_ path: String, folder: Bool) -> Bool {
+  func allowsLeftover(_ path: String, folder: Bool, of app: URL? = nil) -> Bool {
     guard path.hasPrefix(home.path + "/") else { return false }
     let parts = path.dropFirst(home.path.count + 1).split(separator: "/").map(String.init)
     guard let first = parts.first else { return false }
@@ -183,7 +206,8 @@ struct FilePolicy: Sendable {
         "clouddocs", "dock", "callhistorydb",
       ]
       if system.contains(name), parts.count == 3 { return false }
-      return !name.hasPrefix(".") && !name.hasPrefix("com.apple.")
+      if name.hasPrefix("com.apple.") { return allowsApple(name, of: app) }
+      return !name.hasPrefix(".")
         && !name.hasPrefix("group.com.apple.") && !["mobilesync", "addressbook"].contains(name)
     }
     guard first.hasPrefix("."), !Self.secrets.subtracting([".config"]).contains(first) else {
@@ -237,7 +261,7 @@ struct FilePolicy: Sendable {
       s.st_flags & UInt32(UF_IMMUTABLE | UF_APPEND) == 0
     else { return nil }
     let folder = s.st_mode & S_IFMT == S_IFDIR
-    if kind == .leftover, !allowsLeftover(path, folder: folder) { return nil }
+    if kind == .leftover, !allowsLeftover(path, folder: folder, of: scope) { return nil }
     if folder {
       guard [.cleanup, .app, .leftover].contains(kind) || kind == .emptyFolder && isEmptyTree(path)
       else { return nil }

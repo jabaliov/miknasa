@@ -1,5 +1,10 @@
 # Changes
 
+## 0.9.1
+
+- Remove Apps now also lists Apple apps that you can do without, such as Xcode, GarageBand, Keynote, Numbers and Pages, and apps made for iPhone and iPad. Xcode comes with a warning about what depends on it.
+- Apps that can't be removed from Miknasa are listed at the end with the reason, and searching finds them too.
+
 ## 0.9.0
 
 - Remove Apps: choose an app and see everything it leaves on your Mac, in three groups. The app and its files go together, your data stays unless you tick it, and files that only look related are for you to check.

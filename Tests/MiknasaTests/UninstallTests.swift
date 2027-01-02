@@ -192,6 +192,113 @@ final class UninstallTests: XCTestCase {
     XCTAssertTrue(apps.allSatisfy { $0.bytes > 0 && !$0.shared })
   }
 
+  // An iPad app has no Contents. Its one real app is inside Wrapper.
+  func testAppsFromAppleAndForIPad() throws {
+    let home = try SampleHome()
+    _ = try sample(home)
+    try add(home, "GarageBand", "com.apple.garageband10")
+    try add(home, "Xcode", "com.apple.dt.Xcode")
+    try add(home, "Safari", "com.apple.Safari")
+    try add(home, "Tool", "com.apple.dt.Xcode.helper")
+    try add(home, "Miknasa", "io.github.jabaliov.Miknasa")
+    try add(home, "Maker/Deep/Inner", "com.maker.inner")
+    try add(home, "Broken", "not an identifier")
+    let fm = FileManager.default
+    func wrap(_ name: String, _ apps: [String]) throws {
+      for app in apps {
+        try add(home, "Plain", "com.example.\(app.lowercased())", "3.2")
+        try home.add("Applications/\(name).app/Wrapper/\(app).app/a")
+        try fm.moveItem(
+          atPath: home.path("Applications/Plain.app/Contents/Info.plist"),
+          toPath: home.path("Applications/\(name).app/Wrapper/\(app).app/Info.plist"))
+        try fm.removeItem(atPath: home.path("Applications/Plain.app"))
+      }
+    }
+    try wrap("Drawing", ["Pad"])
+    try wrap("Two", ["One", "Other"])
+    try fm.createSymbolicLink(
+      atPath: home.path("Applications/Link.app"),
+      withDestinationPath: home.path("Applications/Example Studio.app"))
+    try fm.createSymbolicLink(
+      atPath: home.path("Applications/Again"), withDestinationPath: home.path("Applications/Maker"))
+    let (apps, staying) = InstalledApp.survey(home.policy)
+    XCTAssertEqual(
+      Set(apps.map(\.name)), ["Example Studio", "GarageBand", "Xcode", "Drawing"])
+    let pad = try XCTUnwrap(apps.first { $0.name == "Drawing" })
+    XCTAssertEqual(pad.bundle, "com.example.pad")
+    XCTAssertEqual(pad.version, "3.2")
+    XCTAssertEqual(apps.filter(\.mobile), [pad])
+    XCTAssertEqual(apps.filter(\.builds).map(\.name), ["Xcode"])
+    // Everything else is there with its reason.
+    XCTAssertEqual(
+      Dictionary(uniqueKeysWithValues: staying.map { ($0.url.lastPathComponent, $0.reason) }),
+      [
+        "Safari.app": .apple, "Tool.app": .apple, "Miknasa.app": .itself, "Inner.app": .deep,
+        "Broken.app": .unread, "Two.app": .unread, "Link.app": .link,
+      ])
+    let policy = FilePolicy(
+      home: home.url, excluded: [home.url.appendingPathComponent("Applications/Xcode.app")])
+    XCTAssertEqual(
+      InstalledApp.survey(policy).staying.first { $0.name == "Xcode" }?.reason, .excluded)
+    XCTAssertTrue(StayingApp.builtIn().count > 20)
+    XCTAssertEqual(StayingApp.builtIn().filter { $0.url.path.hasSuffix("/Safari.app") }.count, 1)
+    XCTAssertTrue(StayingApp.builtIn().allSatisfy { $0.reason == .system })
+  }
+
+  // A file named after Apple goes only with the app it is named after.
+  func testFilesNamedAfterApple() throws {
+    let home = try SampleHome()
+    try add(home, "GarageBand", "com.apple.garageband10")
+    try add(home, "Xcode", "com.apple.dt.Xcode")
+    let studio = try sample(home).url
+    let policy = home.policy
+    let band = home.url.appendingPathComponent("Applications/GarageBand.app")
+    let own = [
+      "Library/Containers/com.apple.garageband10",
+      "Library/Application Scripts/com.apple.garageband10.Extension",
+      "Library/Preferences/com.apple.GarageBand10.plist",
+    ]
+    for path in own {
+      XCTAssertTrue(policy.allowsLeftover(home.path(path), folder: true, of: band), path)
+      XCTAssertFalse(policy.allowsLeftover(home.path(path), folder: true, of: studio), path)
+      XCTAssertFalse(policy.allowsLeftover(home.path(path), folder: true), path)
+    }
+    let never = [
+      "Library/Caches/com.apple.dock", "Library/Preferences/com.apple.finder.plist",
+      "Library/Caches/com.apple.garageband100", "Library/Containers/com.apple.Notes",
+      "Library/Group Containers/group.com.apple.garageband10", "Library/Caches",
+      "Library/Keychains/com.apple.garageband10", "Documents/GarageBand",
+    ]
+    for path in never + ["Library/Caches/com.apple.dt.Xcode"] {
+      XCTAssertFalse(policy.allowsLeftover(home.path(path), folder: true, of: band), path)
+    }
+    // The whole way: the app moves, then the files it left.
+    try home.add("Library/Application Support/com.apple.garageband10/song")
+    try home.add("Library/Caches/com.apple.garageband10/a")
+    try home.add("Library/Caches/com.apple.dt.Xcode/a")
+    try home.add("Library/Caches/com.apple.dock/a")
+    let app = try XCTUnwrap(InstalledApp(band, policy))
+    let list = MolePlan(
+      items: [
+        band.path, home.path("Library/Application Support/com.apple.garageband10"),
+        home.path("Library/Caches/com.apple.garageband10"),
+        home.path("Library/Caches/com.apple.dt.Xcode"), home.path("Library/Caches/com.apple.dock"),
+      ].map { .init(path: $0, bytes: 0, personal: false) })
+    let found = try app.review(list, policy, casks: [:]).scan
+    XCTAssertEqual(found.files.count, 3)
+    XCTAssertEqual(found.skipped, 2)
+    XCTAssertEqual(found.files.filter { $0.group == "data" }.count, 1)
+    let trash = home.url.appendingPathComponent("Trash")
+    try FileManager.default.createDirectory(at: trash, withIntermediateDirectories: true)
+    let moved = try policy.apply(found.files) {
+      try FileManager.default.moveItem(
+        at: $0, to: trash.appendingPathComponent(UUID().uuidString))
+    }
+    XCTAssertEqual(moved.moved.count, 3)
+    XCTAssertTrue(moved.failed.isEmpty)
+    XCTAssertFalse(policy.allowsLeftover(home.path(never[0]), folder: true, of: band))
+  }
+
   func plan(_ home: SampleHome, _ paths: [(String, Bool)]) -> MolePlan {
     MolePlan(
       items: [

@@ -248,6 +248,17 @@ struct Miknasa: App {
           }
           if ProcessInfo.processInfo.environment["MIKNASA_THEN"] == "list" { model.leaveApp() }
         }
+      case "appsEnd":
+        while model.installed == nil { try? await Task.sleep(for: .milliseconds(100)) }
+        try? await Task.sleep(for: .seconds(1))
+        // The last rows of the longest list on the page.
+        func lists(_ view: NSView) -> [NSTableView] {
+          (view as? NSTableView).map { [$0] } ?? view.subviews.flatMap(lists)
+        }
+        for list in NSApp.windows.compactMap(\.contentView).flatMap(lists) {
+          list.scrollRowToVisible(list.numberOfRows - 1)
+        }
+        try? await Task.sleep(for: .seconds(1))
       case "share":
         model.sharing = true
         try? await Task.sleep(for: .seconds(1))

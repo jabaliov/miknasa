@@ -118,6 +118,9 @@ struct ReviewFilter {
   var app: InstalledApp?
   var appReview = AppReview()
   var installed: [InstalledApp]?
+  // The apps that are not offered, and the ones that come with macOS.
+  var staying: [StayingApp] = []
+  var builtIn: [StayingApp] = []
   var disk: [Report] = []
   var folder = Model.userFolder("Downloads")
   var report: Report?

@@ -3,10 +3,13 @@ import SwiftUI
 extension Model {
   func loadApps() async {
     let policy = policy
-    let found = await Task.detached(priority: .userInitiated) { InstalledApp.list(policy) }.value
+    let found = await Task.detached(priority: .userInitiated) { InstalledApp.survey(policy) }.value
+    let system = await Task.detached { StayingApp.builtIn() }.value
     let left = await Task.detached { Unfinished.load(policy) }.value
     guard !Task.isCancelled else { return }
-    installed = found
+    installed = found.apps
+    staying = found.staying
+    builtIn = system
     if !busy { unfinished = left }
   }
   // Opens where the person left off after Miknasa had to be opened again.
@@ -248,13 +251,25 @@ struct AppList: View {
       }
     return InstalledApp.together(sorted)
   }
+  // Searching for an app that is not offered finds it too, with the reason.
+  var staying: [StayingApp] {
+    guard !onlyOld else { return [] }
+    let found =
+      query.isEmpty
+      ? m.staying
+      : (m.staying + m.builtIn).filter {
+        $0.name.localizedStandardContains(query)
+          || $0.url.deletingPathExtension().lastPathComponent.localizedStandardContains(query)
+      }
+    return found.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+  }
   var body: some View {
     Group {
       if m.installed == nil {
         ProgressView().controlSize(.large)
           .accessibilityLabel(m.l("Reading your apps", "نقرأ تطبيقاتك"))
           .frame(maxWidth: .infinity, maxHeight: .infinity)
-      } else if all.isEmpty {
+      } else if all.isEmpty, m.staying.isEmpty {
         Welcome(
           symbol: Page.apps.icon, color: .neutral,
           title: m.l("No apps to remove", "لا توجد تطبيقات لإزالتها"),
@@ -262,7 +277,7 @@ struct AppList: View {
             "Apps that come with macOS are not listed.", "لا تظهر هنا التطبيقات التي تأتي مع macOS."
           )
         ) { EmptyView() }
-      } else if shown.isEmpty {
+      } else if shown.isEmpty, staying.isEmpty {
         ContentUnavailableView.search(text: query)
       } else {
         list
@@ -276,6 +291,9 @@ struct AppList: View {
         }.pickerStyle(.menu)
       }
       .task { await m.loadApps() }
+      #if DEBUG
+        .onAppear { query = ProcessInfo.processInfo.environment["MIKNASA_QUERY"] ?? "" }
+      #endif
   }
   var list: some View {
     let most = Double(max(1, all.map(\.bytes).max() ?? 1))
@@ -295,6 +313,16 @@ struct AppList: View {
               NSWorkspace.shared.activateFileViewerSelecting([app.url])
             }
           }
+      }
+      if !staying.isEmpty || query.isEmpty && !onlyOld && !m.builtIn.isEmpty {
+        Section {
+          ForEach(staying) { StayingRow(m: m, app: $0) }
+          if query.isEmpty, !m.builtIn.isEmpty { BuiltInRow(m: m) }
+        } header: {
+          Text(m.l("Not removed from here", "تطبيقات لا تُزال من هنا"))
+            .font(.system(size: 15, weight: .semibold)).foregroundStyle(.primary)
+            .padding(.top, 14).padding(.bottom, 4)
+        }
       }
     }.listStyle(.inset).disabled(m.busy)
   }
@@ -375,6 +403,103 @@ struct AppRow: View {
         .foregroundStyle(.tertiary).accessibilityHidden(true)
     }.padding(.vertical, 5).contentShape(Rectangle())
       .accessibilityElement(children: .combine)
+  }
+}
+
+// An app that stays, with the reason and the way to it.
+struct StayingRow: View {
+  let m: Model
+  let app: StayingApp
+  var reason: String {
+    switch app.reason {
+    case .system:
+      m.l("Part of macOS, which doesn't let it be removed.", "جزء من macOS، ولا يسمح بإزالته.")
+    case .itself:
+      m.l(
+        "The app you are using. To remove it, quit it and drag it to the Trash.",
+        "التطبيق الذي تستخدمه الآن. لإزالته أغلقه ثم اسحبه إلى السلة.")
+    case .apple:
+      m.l(
+        "Made by Apple. If you don't need it, remove it in Finder.",
+        "من Apple. إذا لم تعد تحتاج إليه فأزله من فايندر.")
+    case .link:
+      m.l(
+        "A shortcut to an app kept elsewhere. It goes with the app it belongs to.",
+        "اختصار لتطبيق محفوظ في مكان آخر، ويُزال مع التطبيق الذي يتبعه.")
+    case .excluded:
+      m.l("In a place you excluded in Settings.", "في مكان استثنيته من الإعدادات.")
+    case .deep:
+      m.l(
+        "Inside another app's folder. Remove it with that app.",
+        "داخل مجلد تطبيق آخر، فأزله مع ذلك التطبيق.")
+    case .unread:
+      m.l(
+        "Miknasa can't read its details, so it can't tell which files are its own.",
+        "لا تستطيع مِكْنسَة قراءة معلوماته، فلا تعرف أي الملفات تخصه.")
+    }
+  }
+  var body: some View {
+    HStack(spacing: 12) {
+      Image(nsImage: NSWorkspace.shared.icon(forFile: app.url.path)).resizable()
+        .frame(width: 32, height: 32).accessibilityHidden(true)
+      VStack(alignment: .leading, spacing: 2) {
+        Text(app.name).font(.item).lineLimit(1)
+        Text(reason).font(.detail).foregroundStyle(.secondary)
+          .fixedSize(horizontal: false, vertical: true)
+      }
+      Spacer(minLength: 12)
+      Button {
+        NSWorkspace.shared.activateFileViewerSelecting([app.url])
+      } label: {
+        Label(m.l("Show in Finder", "عرض في فايندر"), systemImage: "folder")
+          .labelStyle(.iconOnly).frame(width: 24, height: 24).contentShape(Rectangle())
+      }.buttonStyle(.plain).foregroundStyle(.secondary)
+        .help(m.l("Show in Finder", "عرض في فايندر"))
+    }.padding(.vertical, 5)
+  }
+}
+
+// One line for all the apps of macOS, since Finder shows them in the same folder.
+struct BuiltInRow: View {
+  let m: Model
+  var count: String {
+    let n = m.builtIn.count
+    guard m.ar else { return m.number(n) + " apps that come with macOS" }
+    return m.number(n) + ((3...10).contains(n % 100) ? " تطبيقات" : " تطبيقًا") + " تأتي مع macOS"
+  }
+  var body: some View {
+    HStack(spacing: 12) {
+      Image(systemName: "apple.logo").font(.system(size: 18)).foregroundStyle(.secondary)
+        .frame(width: 32, height: 32).accessibilityHidden(true)
+      VStack(alignment: .leading, spacing: 2) {
+        Text(count).font(.item)
+        Text(
+          m.l(
+            "Such as Calendar and Calculator. Finder shows them with your apps, but macOS doesn't let them be removed.",
+            "مثل التقويم والحاسبة. يعرضها فايندر مع تطبيقاتك، لكن macOS لا يسمح بإزالتها.")
+        ).font(.detail).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+      }
+      Spacer(minLength: 0)
+    }.padding(.vertical, 5).accessibilityElement(children: .combine)
+  }
+}
+
+// Said before Xcode can be removed, because other work on the Mac depends on it.
+struct BuildsCard: View {
+  let m: Model
+  var body: some View {
+    HStack(spacing: 14) {
+      Tile(symbol: "hammer.fill", color: .orange2, size: 40)
+      VStack(alignment: .leading, spacing: 3) {
+        Text(m.l("Building apps needs Xcode", "بناء التطبيقات يحتاج إلى Xcode")).font(.item)
+        Text(
+          m.l(
+            "Without it, your projects stay but don't open to build, and some Terminal commands such as git may stop.",
+            "بدونه تبقى مشاريعك لكن لا يمكنك بناؤها، وقد تتوقف بعض أوامر الطرفية مثل git.")
+        ).font(.detail).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+      }
+      Spacer(minLength: 0)
+    }.card().accessibilityElement(children: .combine)
   }
 }
 
@@ -598,6 +723,7 @@ struct AppFiles: View {
       VStack(alignment: .leading, spacing: 20) {
         header
         if !gone, let copy = m.standing(app) { AppCopyCard(m: m, app: app, copy: copy) }
+        if !gone, app.builds, m.copies(of: app).isEmpty { BuildsCard(m: m) }
         if files.count > 1 {
           PartsBar(
             m: m,
@@ -676,6 +802,13 @@ struct AppFiles: View {
           m.l(
             "Files for all users stay: ", "ملفات لكل المستخدمين تبقى: ")
             + m.number(m.appReview.system)
+        ) : nil,
+      !gone && app.mobile
+        ? (
+          "ipad",
+          m.l(
+            "An iPhone or iPad app. macOS keeps its data under a hidden name, so it may stay.",
+            "تطبيق آيفون أو آيباد. يحفظ macOS بياناته باسم غير ظاهر، لذلك قد تبقى.")
         ) : nil,
       app.shared && !gone
         ? (
