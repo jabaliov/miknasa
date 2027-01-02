@@ -93,4 +93,20 @@ data "Library/Application Support/Example Studio/shared.data" 2
 mkdir -p "$home/Library/Preferences"
 [[ -f "$home/Library/Preferences/com.example.studio.plist" ]] ||
   plutil -create xml1 "$home/Library/Preferences/com.example.studio.plist"
+# Files of made-up apps that are not here. "All" and "Shared" stand for the places all users share.
+mkdir -p "$home/Library/LaunchAgents" "$home/All/LaunchDaemons" "$home/All/PrivilegedHelperTools"
+start() {
+  plutil -create xml1 "$1"
+  plutil -insert Label -string "$2" "$1"
+  plutil -insert Program -string "$3" "$1"
+}
+start "$home/Library/LaunchAgents/com.oldpaint.updater.plist" com.oldpaint.updater /Nowhere/OldPaint
+start "$home/All/LaunchDaemons/com.oldpaint.service.plist" com.oldpaint.service /Nowhere/service
+data "All/Application Support/OldPaint/engine.data" 31
+data "Library/Caches/com.oldpaint.studio/preview.data" 12
+data "Library/Application Support/OldPaint/signature.data" 3
+data "Shared/OldPaint Extras/extra.data" 2
+data "Library/Caches/com.lostgame.play/levels.data" 9
+data "Applications/Empty Suite 20/Readme.data" 4
+start "$home/All/LaunchDaemons/com.oldshield.vpn.plist" com.oldshield.vpn /Nowhere/vpn
 if [[ "${1:-}" != build ]]; then open "$base/MiknasaQA.app"; fi

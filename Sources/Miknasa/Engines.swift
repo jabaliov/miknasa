@@ -6,7 +6,7 @@ enum Failure: Error {
   case timeout(folder: Bool)
   case changed([String])
   case lastCopy(String)
-  case protectedFolder, busy, network
+  case protectedFolder, busy, network, spotlight
   case denied(URL)
 }
 

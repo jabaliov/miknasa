@@ -87,7 +87,8 @@ struct EnginesView: View {
           HStack {
             Link(
               m.l("Source & license", "المصدر والرخصة"),
-              destination: URL(string: "https://github.com/" + engine.project)!)
+              destination: URL(string: "https://github.com/" + engine.project)!
+            ).buttonStyle(Keyed(.link))
             Spacer()
             if installed == engine.local {
               Button(m.l("Remove", "إزالة"), role: .destructive) {
@@ -174,7 +175,8 @@ struct ToolsView: View {
           heading(m.l("Your Mac", "جهازك"))
           row(
             .status, .blue1,
-            ("Processor, memory and battery", "المعالج والذاكرة والبطارية"))
+            ("Processor, memory and battery", "المعالج والذاكرة والبطارية")
+          ).lands(m)
           heading(m.l("Apps", "التطبيقات")).padding(.top, 16)
           row(
             .slim, .magenta5,
@@ -289,9 +291,11 @@ struct HistoryView: View {
             }
           }.padding(.horizontal, 28).padding(.vertical, 20).frame(maxWidth: 760)
             .frame(maxWidth: .infinity)
+            .scrollKeys(m)
         }
       }
     }.onAppear { m.history = Activity.saved }
+      .answers(m, .clear) { clearing = true }
       .toolbar {
         if m.moleReady {
           Button {
@@ -418,20 +422,30 @@ extension Tool {
 
 struct Preferences: View {
   let m: Model
+  @State private var tab = 0
+  // The tabs are in the toolbar, where Tab does not stop.
+  var steps: some View {
+    Group {
+      Button("") { tab = (tab + 1) % 4 }.keyboardShortcut(.tab, modifiers: .control)
+      Button("") { tab = (tab + 3) % 4 }.keyboardShortcut(.tab, modifiers: [.control, .shift])
+    }.opacity(0).frame(width: 0, height: 0).accessibilityHidden(true)
+      .environment(\.quietKeys, true)
+  }
   var body: some View {
-    TabView {
+    TabView(selection: $tab) {
       GeneralSettings(m: m).tabItem { Label(m.l("General", "عام"), systemImage: "gearshape") }
+        .tag(0)
       AccessSettings(m: m).tabItem {
         Label(m.l("Permissions", "الصلاحيات"), systemImage: "hand.raised")
-      }
+      }.tag(1)
       EnginesView(m: m).tabItem {
         Label(m.l("Scanning Tools", "أدوات الفحص"), systemImage: "sparkle.magnifyingglass")
-      }
+      }.tag(2)
       Form { AssistantSettings(m: m) }.formStyle(.grouped).tabItem {
         Label(
           m.l("Assistants", "المساعدات الذكية"), systemImage: "bubble.left.and.text.bubble.right")
-      }
-    }.frame(width: 580, height: 500).localized(m, settings: true)
+      }.tag(3)
+    }.background { steps }.frame(width: 580, height: 500).keyed().localized(m, settings: true)
   }
 }
 
@@ -460,7 +474,7 @@ struct GeneralSettings: View {
           Text(m.l("Same as Mac", "لغة الجهاز")).tag("system")
           Text("English").tag("en")
           Text("العربية").tag("ar")
-        }
+        }.choiceKeys(choice, ["system", "en", "ar"])
       }
       Section {
         ForEach(m.excluded, id: \.self) { path in
@@ -482,12 +496,25 @@ struct GeneralSettings: View {
               "Nothing inside them is ever offered. Changing this list clears the current results.",
               "لا يُعرض أي شيء بداخلها. تغيير القائمة يمسح النتائج الحالية."))
       }
-      Section(m.l("App updates", "تحديث التطبيق")) { UpdateControls(m: m) }
+      Section {
+        UpdateControls(m: m)
+      } header: {
+        Text(m.l("App updates", "تحديث التطبيق"))
+      } footer: {
+        if AppUpdates.shared.updater != nil {
+          Footer(
+            text:
+              m.l(
+                "Miknasa looks on GitHub once a day. Automatic updates are installed when you quit.",
+                "تبحث مِكْنسَة في GitHub مرة في اليوم. وتُثبَّت التحديثات التلقائية عند إغلاق التطبيق."))
+        }
+      }
       Section {
         LabeledContent(m.l("Version", "الإصدار"), value: version)
         Link(
           m.l("Developed by Mohammed Jabali", "تطوير Mohammed Jabali") + " · @jabaliov",
-          destination: URL(string: "https://github.com/jabaliov")!)
+          destination: URL(string: "https://github.com/jabaliov")!
+        ).buttonStyle(Keyed(.link))
       } header: {
         Text(m.l("About", "حول"))
       } footer: {

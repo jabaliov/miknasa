@@ -448,7 +448,7 @@ struct AccessHelp: View {
           AppLanguage.restart {
             m.notice = m.l("Quit and reopen Miknasa.", "أغلق مِكْنسَة وافتحها من جديد.")
           }
-        }.buttonStyle(.link).disabled(m.busy)
+        }.buttonStyle(Keyed(.link)).disabled(m.busy)
       } else {
         Text(m.l("This window updates by itself.", "تتحدّث هذه النافذة وحدها."))
           .font(.detail).foregroundStyle(.secondary)

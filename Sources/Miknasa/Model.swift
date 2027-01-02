@@ -108,9 +108,12 @@ struct ReviewFilter {
     case bucket(Bucket)
     case found
     case app
+    case leftovers
   }
   var page: Page? = .clean { didSet { if page != oldValue { path = [] } } }
   var path: [Route] = []
+  let keys = KeyState()
+  var appOrder = AppList.Order.size
   let clean = Results()
   let find = Results()
   // The app being removed and its files. The list of installed apps stays until it is read again.
@@ -120,6 +123,8 @@ struct ReviewFilter {
   var installed: [InstalledApp]?
   // The apps that are not offered, and the ones that come with macOS.
   var staying: [StayingApp] = []
+  // Files of apps that are gone. Nil until someone looks for them.
+  var leftovers: [Leftovers]?
   var builtIn: [StayingApp] = []
   var disk: [Report] = []
   var folder = Model.userFolder("Downloads")
@@ -464,6 +469,10 @@ struct ReviewFilter {
             "إحدى أدوات الفحص قيد الاستخدام أو التحديث. حاول بعد قليل.")
         case Failure.denied:
           helping = true
+        case Failure.spotlight:
+          notice = l(
+            "Spotlight is not ready, so we cannot be sure which apps are gone. Try again later.",
+            "بحث Spotlight غير جاهز، فلا نستطيع التأكد من التطبيقات المحذوفة. حاول لاحقًا.")
         case is URLError, Failure.network:
           notice = l(
             "The scanning tool could not be downloaded. Check your internet connection, then try again.",
@@ -597,7 +606,9 @@ struct ReviewFilter {
     let groups = Dictionary(grouping: files.filter(\.kind.keepsOne), by: \.group)
     return files.filter { !$0.kind.keepsOne || groups[$0.group]!.count > 1 }
   }
-  func submit(_ plan: [Candidate], from results: Results) {
+  func submit(
+    _ plan: [Candidate], from results: Results, before: @escaping @Sendable () throws -> Void = {}
+  ) {
     let policy = policy
     let listed = results.scan?.files ?? []
     taskTitle = l("Moving to Trash", "النقل إلى السلة")
@@ -609,6 +620,7 @@ struct ReviewFilter {
       "قد يطلب macOS كلمة مرورك لينقلها فايندر.")
     let total = Double(max(plan.count, 1))
     run(on: page, cancel: false) {
+      try before()
       var done = 0.0
       let sizes = Dictionary(uniqueKeysWithValues: plan.map { ($0.url, $0.bytes) })
       var places: [(URL, UInt64)] = []
@@ -660,6 +672,7 @@ struct ReviewFilter {
     if results === clean { LastScan.save(results.scan) }
     if results === apps {
       keepUnfinished(outcome)
+      keepLeftovers(outcome)
       showFound()
     }
     if outcome.failed.contains(where: { $0.reason == .permission }) {
@@ -791,7 +804,9 @@ struct ReviewFilter {
     return p.runModal() == .OK ? p.url : nil
   }
   func showFound() {
-    if page == .apps, jobPage == .apps, app != nil, apps.scan != nil { path = [.app] }
+    if page == .apps, jobPage == .apps, app != nil, apps.scan != nil {
+      path = app?.leftover == true && leftovers != nil ? [.leftovers, .app] : [.app]
+    }
     guard page == .find, jobPage == .find, find.finished == nil, find.scan != nil else { return }
     path = [.found]
   }

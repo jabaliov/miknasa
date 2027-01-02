@@ -68,7 +68,7 @@ private struct Start: View {
             } label: {
               Label(m.l("Scan My Mac", "افحص جهازي"), systemImage: "magnifyingglass")
                 .font(.system(size: 16, weight: .semibold)).padding(.horizontal, 28)
-            }.primaryAction(hero: true).keyboardShortcut(.defaultAction).disabled(m.busy)
+            }.primaryAction(hero: true).keyboardShortcut(.defaultAction).disabled(m.busy).lands(m)
             Text(promise).font(.detail).foregroundStyle(.secondary)
             if m.needsDownload {
               HStack(spacing: 4) {
@@ -78,7 +78,7 @@ private struct Start: View {
                     "أول مرة: تنزيل أداة Mole المجانية (١٤ م.ب).")
                 ).foregroundStyle(.secondary)
                 Button(m.l("Scan without it", "افحص بدونها")) { m.scanMac(download: false) }
-                  .buttonStyle(.link)
+                  .buttonStyle(Keyed(.link))
               }.font(.detail)
             }
           }
@@ -192,10 +192,11 @@ private struct Found: View {
           if scan.incomplete || scan.skipped > 0 {
             Button(m.l("Some items were left out. See why", "لم تُعرض بعض العناصر. اعرف السبب")) {
               reasons = true
-            }.buttonStyle(.link).font(.detail)
+            }.buttonStyle(Keyed(.link)).font(.detail)
           }
         }.padding(.horizontal, 28).padding(.vertical, 12).frame(maxWidth: 860)
           .frame(maxWidth: .infinity)
+          .rowKeys(m, rows)
       }
       .safeAreaInset(edge: .bottom, spacing: 0) {
         ActionBar {
@@ -216,11 +217,30 @@ private struct Found: View {
                 ? m.l("Clean Recommended", "نظّف الموصى به") : m.l("Clean Selected", "نظّف المحدد"))
                 + (chosen.isEmpty ? "" : " · \u{2068}" + m.bytes(size(chosen)) + "\u{2069}")
             ).fontWeight(.semibold).monospacedDigit().contentTransition(.numericText())
-          }.primaryAction().keyboardShortcut(.defaultAction).disabled(chosen.isEmpty || m.busy)
+          }.primaryAction().keyboardShortcut(m.keys.onRow ? nil : .defaultAction)
+            .disabled(chosen.isEmpty || m.busy)
         }
       }
+      .answers(m, .trash) { m.prepare(chosen, from: results) { plan = $0 } }
       .sheet(item: $plan) { ConfirmTrash(m: m, results: results, files: $0.files, left: $0.left) }
     }
+  }
+
+  var rows: RowKeys<Bucket> {
+    let groups = results.groups
+    let ordered = groups.filter(\.bucket.recommended) + groups.filter { !$0.bucket.recommended }
+    return RowKeys(
+      name: "clean", ids: ordered.map(\.bucket),
+      tick: { bucket in
+        let ids = Set(groups.first { $0.bucket == bucket }?.files.map(\.id) ?? [])
+        if ids.isSubset(of: results.selection) {
+          results.selection.subtract(ids)
+        } else {
+          results.selection.formUnion(ids)
+        }
+      },
+      open: { m.path = [.bucket($0)] },
+      all: { results.selection = Set(scan.files.map(\.id)) })
   }
 
   // The number, what it means for free space, and where it comes from.
@@ -303,6 +323,7 @@ private struct Found: View {
           ForEach(groups) { group in
             if group.id != groups.first?.id { Divider().padding(.leading, 90) }
             BucketRow(m: m, results: results, group: group, over: pointed == group.bucket.rawValue)
+              .keyRow(group.bucket, quiet: true)
               .onHover { on in
                 if on {
                   pointed = group.bucket.rawValue
@@ -341,7 +362,7 @@ private struct BucketRow: View {
               }
             })
         }, isOn: \.self
-      ) { Text(title) }.labelsHidden().toggleStyle(.checkbox).controlSize(.large)
+      ) { Text(title) }.labelsHidden().toggleStyle(KeyedToggle(.checkbox)).controlSize(.large)
       NavigationLink(value: Model.Route.bucket(group.bucket)) {
         HStack(spacing: 12) {
           Tile(symbol: group.bucket.icon, color: group.bucket.color)
@@ -360,8 +381,8 @@ private struct BucketRow: View {
             ).font(.detail).foregroundStyle(.secondary)
           }
         }.padding(.vertical, 11).contentShape(Rectangle())
-      }.buttonStyle(.plain).help(m.l("See the files", "عرض الملفات"))
-      Info(m: m, about: group.bucket.explain(m))
+      }.buttonStyle(Keyed(.plain)).help(m.l("See the files", "عرض الملفات"))
+      Info(m: m, about: group.bucket.explain(m)).environment(\.quietKeys, false)
       Image(systemName: "chevron.forward").font(.system(size: 12, weight: .semibold))
         .foregroundStyle(.tertiary).accessibilityHidden(true)
     }.padding(.horizontal, 16)
@@ -461,7 +482,7 @@ struct Done: View {
             if !finished.failed.isEmpty {
               Button(
                 m.l("Some items stayed in place. See why", "بقيت بعض العناصر في مكانها. اعرف السبب")
-              ) { details = true }.buttonStyle(.link)
+              ) { details = true }.buttonStyle(Keyed(.link))
             }
             if cleaning {
               VStack(spacing: 12) {
@@ -665,7 +686,7 @@ struct ConfirmTrash: View {
           all
             ? m.l("Hide Files", "إخفاء الملفات")
             : m.l("Show Files", "عرض الملفات") + " (" + m.number(files.count) + ")"
-        ) { all.toggle() }.buttonStyle(.link)
+        ) { all.toggle() }.buttonStyle(Keyed(.link))
         Spacer()
         Button(m.l("Cancel", "إلغاء")) { dismiss() }.secondaryAction()
           .keyboardShortcut(.cancelAction)

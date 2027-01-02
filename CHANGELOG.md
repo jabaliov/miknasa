@@ -1,5 +1,12 @@
 # Changes
 
+## 1.0.0
+
+- Files of removed apps: a new page in Remove Apps that finds what stayed after an app was removed, for any app, and groups it by maker. Confirmed ones are apart from those where only the name says so. Nothing is ticked ahead, and your data is in a group of its own.
+- Files for all users, such as those in the main Library folder, can go too. Finder moves them and macOS asks for your password. What starts by itself is stopped first.
+- The whole app works without a mouse. Arrows move through the rows, Space ticks, Return opens, Tab reaches every button, and every command is in the menus with its keys. Press ⌘/ to see them all.
+- Updates inside the app. Miknasa looks for a new version once a day, shows what is new, and downloads and installs it. Every update must carry the project's signature. You can turn this off in Settings. Versions up to 0.9.1 need one last manual update.
+
 ## 0.9.1
 
 - Remove Apps now also lists Apple apps that you can do without, such as Xcode, GarageBand, Keynote, Numbers and Pages, and apps made for iPhone and iPad. Xcode comes with a warning about what depends on it.

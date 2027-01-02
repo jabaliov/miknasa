@@ -17,9 +17,9 @@
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>0.9.1</string>
+	<string>1.0.0</string>
 	<key>CFBundleVersion</key>
-	<string>20</string>
+	<string>23</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>14.0</string>
 	<key>NSAppDataUsageDescription</key>
@@ -40,5 +40,17 @@
 	<string>To look for extra copies and large files in the shared folder you chose. Nothing moves until you approve it.</string>
 	<key>NSRemovableVolumesUsageDescription</key>
 	<string>To look for extra copies and large files on the drive you chose. Nothing moves until you approve it.</string>
+	<key>SUEnableAutomaticChecks</key>
+	<true/>
+	<key>SUFeedURL</key>
+	<string>https://github.com/jabaliov/miknasa/releases/latest/download/appcast.xml</string>
+	<key>SUPublicEDKey</key>
+	<string>WBr93LqvSs7MGyd2j+VVZdj6SEX/712xKfNTeqYO+iU=</string>
+	<key>SURequireFeedBundleIdentifier</key>
+	<true/>
+	<key>SURequireSignedFeed</key>
+	<true/>
+	<key>SUVerifyUpdateBeforeExtraction</key>
+	<true/>
 </dict>
 </plist>

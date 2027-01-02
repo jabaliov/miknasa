@@ -40,7 +40,8 @@ struct FindView: View {
           RoundedRectangle(cornerRadius: 12, style: .continuous)
             .strokeBorder(Color.accentColor.opacity(chosen ? 0.8 : 0), lineWidth: 1.5)
         }.contentShape(Rectangle())
-    }.buttonStyle(.plain).accessibilityAddTraits(chosen ? .isSelected : []).help(url.path)
+    }.buttonStyle(Keyed(.plain)).environment(\.ringRadius, 12)
+      .accessibilityAddTraits(chosen ? .isSelected : []).help(url.path)
   }
 
   var body: some View {
@@ -70,7 +71,8 @@ struct FindView: View {
         VStack(alignment: .leading, spacing: 10) {
           Text(m.l("Where to look", "أين نبحث")).font(.system(size: 15, weight: .semibold))
           HStack(spacing: 6) {
-            ForEach(folders, id: \.self) { place($0) }
+            ForEach(folders.prefix(1), id: \.self) { place($0).lands(m) }
+            ForEach(folders.dropFirst(), id: \.self) { place($0) }
             if !folders.contains(m.folder) { place(m.folder) }
             Button {
               if let url = m.choose() { m.folder = url }
@@ -81,7 +83,7 @@ struct FindView: View {
                   .background(Color.primary.opacity(0.08), in: Circle())
                 Text(m.l("Other…", "مجلد آخر…")).font(.detail)
               }.frame(maxWidth: .infinity).padding(.vertical, 10).contentShape(Rectangle())
-            }.buttonStyle(.plain)
+            }.buttonStyle(Keyed(.plain))
           }.card(8)
         }
         VStack(alignment: .leading, spacing: 10) {
@@ -107,12 +109,14 @@ struct FindView: View {
               card(.video, .neutral)
             }.padding(.top, 10)
           } label: {
-            Text(m.l("More searches", "عمليات بحث أخرى")).foregroundStyle(.secondary)
+            Button(m.l("More searches", "عمليات بحث أخرى")) { more.toggle() }
+              .buttonStyle(Keyed(.plain)).foregroundStyle(.secondary)
           }.padding(.top, 4)
         }
       }.padding(.horizontal, 28).padding(.vertical, 20).frame(maxWidth: 760)
         .frame(maxWidth: .infinity)
     }
+    .answers(m, .folder) { if let url = m.choose() { m.folder = url } }
     .alert(
       m.l("Download the search tool?", "تنزيل أداة البحث؟"),
       isPresented: Binding(get: { pending != nil }, set: { if !$0 { pending = nil } }),
@@ -220,11 +224,51 @@ struct FileList: View {
       } ?? false)
   }
 
+  var spot: Binding<URL?> { m.spot("files") }
+  var rows: RowKeys<URL> {
+    RowKeys(
+      name: "files", ids: groups.flatMap(\.files).map(\.id), url: { $0 }, tick: tick,
+      open: { look = $0 },
+      // Selecting everything among copies would leave none, so it takes only the extra ones.
+      all: {
+        if files.first?.kind == .duplicate {
+          results.selectExtraCopies()
+        } else if files.first?.kind.keepsOne != true {
+          results.selection.formUnion(files.map(\.id))
+        } else {
+          NSSound.beep()
+        }
+      })
+  }
+  func tick(_ id: URL) {
+    guard let group = groups.first(where: { $0.files.contains { $0.id == id } }),
+      let file = group.files.first(where: { $0.id == id })
+    else { return }
+    if results.selection.contains(id) {
+      results.selection.remove(id)
+    } else if isLastCopy(file, group) {
+      NSSound.beep()
+    } else {
+      results.selection.insert(id)
+    }
+  }
+  // For exact copies one press picks the extra ones, then asks to confirm.
+  func askToMove() {
+    if results.selection.isEmpty, files.first?.kind == .duplicate { results.selectExtraCopies() }
+    m.prepare(results.selected, from: results) { plan = $0 }
+  }
+  // From the search field to the first result.
+  func found() {
+    spot.wrappedValue = rows.ids.first
+    Keyboard.release()
+    m.keys.landing += 1
+  }
+
   var body: some View {
     let ids = Set(files.map(\.id))
     let chosen = files.filter { results.selection.contains($0.id) }
     let total = chosen.reduce(0) { $0 + $1.bytes }
-    List {
+    List(selection: spot) {
       HStack(spacing: 4) {
         Text(short).foregroundStyle(.secondary)
         Info(m: m, about: about)
@@ -251,10 +295,14 @@ struct FileList: View {
         }
       }
     }.listStyle(.inset)
+      .listKeys(m, rows)
+      .answers(m, .trash) { if cleans { askToMove() } }
+      .answers(m, .look) { look = m.keys.pointed }
       .overlay {
         if matches.isEmpty { ContentUnavailableView.search(text: results.filter.query) }
       }
       .searchable(text: $results.filter.query, prompt: m.l("Search files", "البحث في الملفات"))
+      .onSubmit(of: .search) { found() }
       .onDisappear { results.filter = ReviewFilter() }
       .toolbar {
         Picker(m.l("Sort", "الترتيب"), selection: $results.filter.byName) {
@@ -279,13 +327,10 @@ struct FileList: View {
             Button(m.l("Select All", "تحديد الكل")) { results.selection.formUnion(ids) }
               .secondaryAction().disabled(chosen.count == files.count)
             Button(m.l("Done", "تم")) { dismiss() }.primaryAction()
-              .keyboardShortcut(.defaultAction)
           } else {
-            // For exact copies one press picks the extra ones, then asks to confirm.
             let extras = chosen.isEmpty && files.first?.kind == .duplicate
             Button {
-              if extras { results.selectExtraCopies() }
-              m.prepare(results.selected, from: results) { plan = $0 }
+              askToMove()
             } label: {
               Text(
                 extras
@@ -337,14 +382,14 @@ struct FileList: View {
             Text(m.date(file.modified)).font(.detail).foregroundStyle(.secondary)
           }
         }
-      }.toggleStyle(.checkbox).disabled(last)
+      }.toggleStyle(KeyedToggle(.checkbox)).disabled(last)
       Button {
         look = file.url
       } label: {
         Label(m.l("Quick Look", "نظرة سريعة"), systemImage: "eye")
           .frame(width: 28, height: 28).contentShape(Rectangle())
-      }.labelStyle(.iconOnly).buttonStyle(.borderless).help(m.l("Quick Look", "نظرة سريعة"))
-    }.padding(.vertical, 3).help(file.url.path)
+      }.labelStyle(.iconOnly).buttonStyle(Keyed(.borderless)).help(m.l("Quick Look", "نظرة سريعة"))
+    }.padding(.vertical, 3).listRow(file.id).help(file.url.path)
       .contextMenu {
         Button(m.l("Quick Look", "نظرة سريعة")) { look = file.url }
         Button(m.l("Show in Finder", "إظهار في فايندر")) {

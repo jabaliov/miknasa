@@ -10,7 +10,7 @@ body:
     validations: { required: true }
   - type: input
     id: version
-    attributes: { label: Miknasa and macOS version, placeholder: "0.9.1, macOS 15.2" }
+    attributes: { label: Miknasa and macOS version, placeholder: "1.0.0, macOS 15.2" }
     validations: { required: true }
   - type: dropdown
     id: where

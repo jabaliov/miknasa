@@ -7,6 +7,7 @@
 | Czkawka searches | dup, image, video, big, empty-folders, broken as JSON | One chosen folder in the home folder or on an external drive. Similar video needs FFmpeg |
 | Review | Categories, search, sort, Quick Look, reveal, final list, revalidation, Trash | No permanent deletion, no emptying, no promise about bytes gained |
 | Remove apps | Apps in both Applications folders. Mole `uninstall --dry-run <app>` text, read strictly, then confirmed by identifier or Homebrew's list | Home folder files only. Of the Apple apps, only those in `FilePolicy.optional` are offered. The rest are listed with the reason they stay. The data of iPhone and iPad apps is not found. Apps with their own uninstaller are sent to it. Moving apps owned by the system account goes through Finder and has not been tested |
+| Files of removed apps | Spotlight, both Applications folders, names in a fixed set of Library folders, casks.json | Any app. Files for all users go through Finder. Install receipts and keychain items stay |
 | Mole reports | analyze, status and history as JSON | Snapshots. No live polling |
 | Mole previews | optimize, purge, slim | `--dry-run` text only, in English. Mole offers no structured list for these |
 | Mole interactive | Terminal session started by the user after typing MOLE | Mole's own prompts and rules apply |

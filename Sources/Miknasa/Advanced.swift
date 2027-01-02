@@ -141,7 +141,7 @@ struct AdvancedPanel: View {
           Image(systemName: expanded ? "chevron.down" : "chevron.forward")
             .font(.system(size: 12, weight: .semibold)).foregroundStyle(.tertiary)
         }.contentShape(Rectangle())
-      }.buttonStyle(.plain).accessibilityValue(
+      }.buttonStyle(Keyed(.plain)).accessibilityValue(
         expanded ? m.l("Expanded", "مفتوح") : m.l("Collapsed", "مغلق"))
       if expanded {
         Text(
@@ -163,7 +163,7 @@ struct AdvancedPanel: View {
             action = item
           } label: {
             Label(m.l(item.title.0, item.title.1) + "…", systemImage: "terminal")
-          }.buttonStyle(.link)
+          }.buttonStyle(Keyed(.link))
         }
       }
     }.card(14).sheet(item: $action) { item in

@@ -190,16 +190,12 @@ struct FilePolicy: Sendable {
   // Where an app may keep files of its own. Never a whole area, never the files of macOS,
   // documents or the places that hold keys.
   func allowsLeftover(_ path: String, folder: Bool, of app: URL? = nil) -> Bool {
+    if allowsShared(path, of: app) { return true }
     guard path.hasPrefix(home.path + "/") else { return false }
     let parts = path.dropFirst(home.path.count + 1).split(separator: "/").map(String.init)
     guard let first = parts.first else { return false }
     if first == "Library" {
-      let areas: Set = [
-        "Caches", "Logs", "Preferences", "Saved Application State", "HTTPStorages", "Cookies",
-        "Application Scripts", "LaunchAgents", "Application Support", "Containers",
-        "Group Containers", "WebKit",
-      ]
-      guard parts.count >= 3, areas.contains(parts[1]) else { return false }
+      guard parts.count >= 3, Self.ownAreas.contains(parts[1]) else { return false }
       let name = parts[2].lowercased()
       let system: Set = [
         "byhost", "diagnosticreports", "crashreporter", "mobilesync", "addressbook", "icloud",
@@ -257,8 +253,13 @@ struct FilePolicy: Sendable {
     }
     var s = stat()
     // An app installed for all users belongs to the system. Finder moves it after asking.
-    guard lstat(path, &s) == 0, s.st_uid == getuid() || kind == .app && s.st_uid == 0,
-      s.st_flags & UInt32(UF_IMMUTABLE | UF_APPEND) == 0
+    guard lstat(path, &s) == 0,
+      s.st_uid == getuid()
+        || s.st_uid == 0
+          && (kind == .app || kind == .leftover && allowsShared(path, of: scope)),
+      // The last three are how macOS marks what nobody may move.
+      s.st_flags
+        & UInt32(UF_IMMUTABLE | UF_APPEND | SF_IMMUTABLE | SF_RESTRICTED | SF_NOUNLINK) == 0
     else { return nil }
     let folder = s.st_mode & S_IFMT == S_IFDIR
     if kind == .leftover, !allowsLeftover(path, folder: folder, of: scope) { return nil }

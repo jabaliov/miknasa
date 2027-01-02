@@ -30,6 +30,7 @@ struct Workspace: View {
   @Bindable var m: Model
   var page: Page { m.page ?? .clean }
   var body: some View {
+    @Bindable var keys = m.keys
     NavigationSplitView {
       List(selection: $m.page) {
         Section(m.l("Free up space", "وفّر مساحة")) {
@@ -54,7 +55,7 @@ struct Workspace: View {
         }.navigationTitle(page.name(m.ar))
           .toolbar {
             ToolbarItem(placement: .primaryAction) {
-              Info(m: m, about: page.guide(m), symbol: "questionmark")
+              Info(m: m, about: page.guide(m), symbol: "questionmark", page: true)
             }
           }
           .navigationDestination(for: Model.Route.self) { route in
@@ -62,6 +63,7 @@ struct Workspace: View {
             case .bucket(let bucket): BucketFiles(m: m, bucket: bucket)
             case .found: FoundFiles(m: m)
             case .app: AppPage(m: m)
+            case .leftovers: LeftoverList(m: m)
             }
           }
       }
@@ -75,6 +77,7 @@ struct Workspace: View {
         }
       #endif
       m.checkUpdates(manual: false)
+      Task { Keyboard.follow(m) }
     }
     .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification))
     { _ in
@@ -92,8 +95,17 @@ struct Workspace: View {
     .sheet(item: $m.finishing) { app in
       if let left = m.unfinished.first(where: { $0.app == app }) { FinishSheet(m: m, left: left) }
     }
+    .onReceive(NotificationCenter.default.publisher(for: NSWindow.willBeginSheetNotification)) {
+      _ in m.keys.covered = true
+    }
+    .onReceive(NotificationCenter.default.publisher(for: NSWindow.didEndSheetNotification)) { _ in
+      m.keys.covered = false
+    }
+    .onChange(of: MenuState(m)) { Keyboard.refreshMenus() }
+    .sheet(isPresented: $keys.tips) { KeyTips(m: m) }
     .sheet(isPresented: $m.sharing) { ShareSheet(m: m) }
     .sheet(item: $m.report) { ReportPanel(m: m, report: $0) }
+    .keyed()
     .localized(m)
   }
   // What is waiting on a page shows beside its name, so nobody has to remember where it was.
@@ -144,7 +156,7 @@ struct SidebarFooter: View {
         Label(m.ar ? "English" : "العربية", systemImage: "globe")
           .padding(.vertical, 6).contentShape(Rectangle())
       }.disabled(m.busy).help(m.ar ? "Use Miknasa in English" : "استخدم مِكْنسَة بالعربية")
-    }.buttonStyle(.plain)
+    }.buttonStyle(Keyed(.plain))
       .padding(.horizontal, 18).padding(.vertical, 8)
       .overlay(alignment: .top) { Divider() }
       .alert(
@@ -200,7 +212,12 @@ struct Working: View {
               .animation(.smooth, value: pace.done)
             Text(
               pace.total == nil
-                ? m.l("items checked", "عنصر فحصناه") : m.l("files checked", "ملف فحصناه")
+                ? m.l("items checked", "عنصر فحصناه")
+                : pace.phase == .looking
+                  ? m.l("apps compared", "تطبيق قارنّاه")
+                  : pace.phase == .sizing
+                    ? m.l("removed apps measured", "تطبيق محذوف قسنا ملفاته")
+                    : m.l("files checked", "ملف فحصناه")
             ).font(.lead).foregroundStyle(.secondary)
           }.accessibilityElement(children: .combine)
           if let total = pace.total {

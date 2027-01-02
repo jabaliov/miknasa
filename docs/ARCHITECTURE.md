@@ -28,6 +28,8 @@
 | Projects.swift | Recognizes software projects, whose copies are left out |
 | Keep.swift | The last scan, the files moved to the Trash, the total cleaned, and bringing an older list up to date |
 | Uninstall.swift | The list of apps, reading Mole's plan for one app, and sorting its files into sure, data and check |
+| Leftovers.swift | What is on this Mac now (`Present`), and files whose app is gone, for any app |
+| LeftoversView.swift | The page for them. Review, move and finish are the ones of AppsView.swift |
 | Finder.swift | Asks Finder to move what macOS refuses, and remembers files still waiting for a permission |
 | Pace.swift | Counts shown while a task runs, read from Czkawka's own progress through a hidden terminal |
 | Share.swift | The total cleaned, and the share window with its QR code and message |
@@ -44,6 +46,8 @@
 - Removing an app: Mole has no structured list of an app's files, so `MolePlan` reads the text of `uninstall --dry-run`. It knows each kind of line and stops at any other, so a change in Mole's wording turns the page off instead of guessing. A file is "sure" only when Mole lists it and the exact bundle identifier or the Homebrew list confirms it. Files that only share a name go to "Check first", and personal data is apart. Neither is ticked.
 - Two copies of one app (the same identifier) stand together in the list. A copy is called extra only with evidence: the other is open or was opened later, and is not an older version. Otherwise only the facts are shown. While another copy exists only the app itself is offered, and Mole is not asked. Spotlight makes up a last-opened date for apps never opened, so it counts only with kMDItemUseCount.
 - The app moves first. If it stays, all its files stay. A running app must be quit by the person. Apps with a system extension or their own uninstaller are sent to it.
+- Files of removed apps: no list of companies. Names in a fixed set of folders are read for an identifier and compared with every app Spotlight and the Applications folders know. If Spotlight misses half of the apps in /Applications, nothing is listed. Confirmed takes a second proof: casks.json names the app and it is not here, or a start item points to a program that is gone. A name alone is "check". While a maker still has an app here, only a file casks.json ties to one missing app is offered. Helpers inside apps and updaters in Library protect their own files but do not count as an app. macOS, languages and shared building blocks are in `Identity.common`.
+- `FilePolicy.allowsShared` is the only way to files for all users: whole items, straight inside seven folders of /Library, /Users/Shared, or app-less folders in Applications, and only when the app is gone. The search runs again right before the move, and `Leftovers.stop` stops a start item only if macOS loaded it from that same file.
 - Apps that belong to the system account (App Store and installer packages) are moved by Finder after an Apple event (Finder.swift), because `NSWorkspace.recycle` never asks for the password. macOS asks once whether Miknasa may use Finder, and then may ask for a password. Miknasa never sees it. Finder's answer is not trusted: an item counts as moved only when it is no longer in its place. Assistants never get this step.
 - Full Disk Access is recognised by opening places only it unlocks: the privacy database, and the Trash folder where macOS no longer keeps that file (macOS 27). A missing place is never read as a refusal.
 - macOS locks `~/Library/Containers` folders even after their app is gone. What stays is saved in `Unfinished.json`, checked again by the policy, and offered with Full Disk Access as the way to finish.
@@ -63,8 +67,17 @@
 - Without a Developer ID, macOS ties each answer to the exact build, so a new build is asked again.
 - Never open `~/Library/Caches/com.apple.*` from the app itself. It makes macOS ask about music and other private data. Mole does measure them, so `Access.music` brings that one question forward to the start. Refusing it is harmless.
 
+- Keyboard (Keys.swift): macOS lets Tab reach buttons only after a system setting, so every button and checkbox takes its style through `Keyed` or `KeyedToggle`. Use them for each new control. Rows are given to `rowKeys` (cards) or `listKeys` (lists), and the page's own actions to `answers`. Every command belongs in `KeyMenus` and in the ⌘/ sheet.
+- SwiftUI updates a menu when it is opened, so its keys would follow an earlier page. `Keyboard.refreshMenus` runs whenever `MenuState` changes; add there whatever a new command depends on.
+- A shortcut caught by hand is recognised by its letter, never by its place: the A key of one keyboard is the Q of another.
+- ⌘⌫ only opens the confirmation. The ring shows once keys are used and goes away with a click.
+
 ## Extending
 
 Add an engine by extending Engine, its pinned Release and the update source, then a parser in Findings.swift. Add a corruption case, a version test, a parser test and scope tests first. Check the trial run in Installer.tryOut covers the format you read. Avoid an engine for functionality already covered.
 
 Language pairs are in model.l and page labels. Add a locale by extracting them into a catalog and updating the language picker and InfoPlist files. AppKit takes its direction at launch, so changing language restarts the app. Ports to other systems should share policy fixtures and replace UI, process and Trash code.
+
+## Updates of the app
+
+Updates.swift starts Sparkle only when Info.plist has a feed, and package.sh takes the feed out of test copies. The feed is appcast.xml in the latest GitHub release, signed by Scripts/appcast.sh. An update never starts looking, and never relaunches the app, while a scan or a move is running. The MCP server never starts the updater. SECURITY.md explains the keys and the library validation exception.

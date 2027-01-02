@@ -27,7 +27,8 @@ extension Model {
   func keepUnfinished(_ outcome: FilePolicy.Outcome) {
     guard let app, TrashBin.item(app.url.path) == nil else { return }
     let files = outcome.failed.filter {
-      $0.file.kind == .leftover && [.permission, .finder].contains($0.reason)
+      // Full Disk Access does not open files for all users. Those take a password.
+      $0.file.kind == .leftover && !$0.file.forAll && [.permission, .finder].contains($0.reason)
     }.map(\.file)
     unfinished.removeAll { $0.app.url == app.url }
     if !files.isEmpty { unfinished.append(.init(app: app, files: files)) }
@@ -117,13 +118,14 @@ extension Model {
   }
   // Finder, or the person, may have moved the app. Its files can still go.
   func forgetGoneApp() {
-    guard !busy, let app, apps.scan != nil, TrashBin.item(app.url.path) == nil else { return }
+    guard !busy, let app, app.leftover != true, apps.scan != nil, TrashBin.item(app.url.path) == nil
+    else { return }
     apps.scan?.files.removeAll { $0.kind == .app }
     if apps.finished?.count == 0 { apps.finished = nil }
     installed?.removeAll { $0 == app }
   }
   func leaveApp() {
-    path = []
+    path = app?.leftover == true && leftovers != nil ? [.leftovers] : []
     app = nil
     apps.show(nil)
     appReview = AppReview()
@@ -135,7 +137,12 @@ extension Model {
         "أغلق \u{2068}\(app.name)\u{2069} أولًا ثم حاول مرة أخرى.")
       return
     }
-    submit(files, from: apps)
+    // What starts by itself goes first, before the program it starts.
+    let plan = files.filter(\.starts) + files.filter { !$0.starts }
+    let policy = policy
+    submit(plan, from: apps) {
+      if app.leftover == true { try Self.stillLeft(app, plan, policy) }
+    }
     taskTitle = l("Moving to Trash", "النقل إلى السلة")
   }
   var usualLook: Double { UserDefaults.standard.double(forKey: "lookSeconds") }
@@ -192,6 +199,7 @@ extension Model {
   }
   func name(_ file: Candidate) -> String {
     if file.kind == .app { return l("The app", "التطبيق") }
+    if file.forAll { return shared(file) }
     let parts = file.url.path.dropFirst(Self.home.path.count + 1).split(separator: "/")
     guard parts.first == "Library", parts.count > 2 else {
       return l("Folder in your home", "مجلد في منزلك")
@@ -212,6 +220,21 @@ extension Model {
   }
 }
 
+extension Model {
+  // Places outside the home folder. The path below the name shows that they are for everyone.
+  func shared(_ file: Candidate) -> String {
+    switch file.url.deletingLastPathComponent().lastPathComponent {
+    case "Caches": l("Temporary files", "ملفات مؤقتة")
+    case "Logs": l("Logs", "سجلات")
+    case "Preferences": l("Settings for all users", "إعدادات لكل المستخدمين")
+    case "LaunchAgents", "LaunchDaemons": l("Starts by itself", "تشغيل تلقائي")
+    case "PrivilegedHelperTools": l("Helper program", "برنامج مساعد")
+    case "Applications", "Utilities": l("Folder in Applications", "مجلد في التطبيقات")
+    default: l("Files for all users", "ملفات لكل المستخدمين")
+    }
+  }
+}
+
 // What is known about an app that is on this Mac more than once.
 enum AppCopy {
   case spare(InstalledApp)
@@ -223,16 +246,29 @@ struct AppIcon: View {
   let app: InstalledApp
   var size: CGFloat = 36
   var body: some View {
-    Image(nsImage: NSWorkspace.shared.icon(forFile: app.url.path)).resizable()
-      .frame(width: size, height: size).accessibilityHidden(true)
+    if app.leftover == true {
+      Tile(symbol: "app.dashed", color: .green6, size: size)
+    } else {
+      Image(nsImage: NSWorkspace.shared.icon(forFile: app.url.path)).resizable()
+        .frame(width: size, height: size).accessibilityHidden(true)
+    }
+  }
+}
+
+struct AppOrderNames: View {
+  let m: Model
+  var body: some View {
+    Text(m.l("By Size", "حسب الحجم")).tag(AppList.Order.size)
+    Text(m.l("Least Recently Opened", "الأقدم فتحًا")).tag(AppList.Order.used)
+    Text(m.l("By Name", "حسب الاسم")).tag(AppList.Order.name)
   }
 }
 
 struct AppList: View {
-  let m: Model
+  @Bindable var m: Model
   enum Order: String, CaseIterable { case size, used, name }
   @State private var query = ""
-  @State private var order = Order.size
+  var order: Order { m.appOrder }
   @State private var onlyOld = false
   var all: [InstalledApp] { m.installed ?? [] }
   var shown: [InstalledApp] {
@@ -284,11 +320,13 @@ struct AppList: View {
       }
     }.searchable(text: $query, prompt: m.l("Search apps", "البحث في التطبيقات"))
       .toolbar {
-        Picker(m.l("Sort", "الترتيب"), selection: $order) {
-          Text(m.l("By Size", "حسب الحجم")).tag(Order.size)
-          Text(m.l("Least Recently Opened", "الأقدم فتحًا")).tag(Order.used)
-          Text(m.l("By Name", "حسب الاسم")).tag(Order.name)
-        }.pickerStyle(.menu)
+        Picker(m.l("Sort", "الترتيب"), selection: $m.appOrder) { AppOrderNames(m: m) }
+          .pickerStyle(.menu)
+      }
+      .onSubmit(of: .search) {
+        m.keys.spots["apps"] = shown.first.map { AnyHashable($0.id) }
+        Keyboard.release()
+        m.keys.landing += 1
       }
       .task { await m.loadApps() }
       #if DEBUG
@@ -297,9 +335,10 @@ struct AppList: View {
   }
   var list: some View {
     let most = Double(max(1, all.map(\.bytes).max() ?? 1))
-    return List {
+    return List(selection: m.spot("apps") as Binding<URL?>) {
       if query.isEmpty {
         ForEach(m.unfinished, id: \.app) { UnfinishedNotice(m: m, left: $0).card() }
+        LeftoversCard(m: m).card().listRowSeparator(.hidden).listRow(Self.leftovers)
         old
       }
       ForEach(shown) { app in
@@ -307,7 +346,7 @@ struct AppList: View {
           m.look(into: app)
         } label: {
           AppRow(m: m, app: app, share: Double(app.bytes) / most)
-        }.buttonStyle(.plain)
+        }.buttonStyle(Keyed(.plain)).listRow(app.id)
           .contextMenu {
             Button(m.l("Show in Finder", "عرض في فايندر")) {
               NSWorkspace.shared.activateFileViewerSelecting([app.url])
@@ -316,7 +355,7 @@ struct AppList: View {
       }
       if !staying.isEmpty || query.isEmpty && !onlyOld && !m.builtIn.isEmpty {
         Section {
-          ForEach(staying) { StayingRow(m: m, app: $0) }
+          ForEach(staying) { StayingRow(m: m, app: $0).listRow($0.url) }
           if query.isEmpty, !m.builtIn.isEmpty { BuiltInRow(m: m) }
         } header: {
           Text(m.l("Not removed from here", "تطبيقات لا تُزال من هنا"))
@@ -324,7 +363,29 @@ struct AppList: View {
             .padding(.top, 14).padding(.bottom, 4)
         }
       }
-    }.listStyle(.inset).disabled(m.busy)
+    }.listStyle(.inset).disabled(m.busy).listKeys(m, rows)
+  }
+  // The two cards above the apps are rows too, so the arrows reach them.
+  static let leftovers = URL(string: "card:leftovers")!
+  static let unused = URL(string: "card:unused")!
+  var rows: RowKeys<URL> {
+    let apps = shown
+    let cards =
+      query.isEmpty ? [Self.leftovers] + (all.contains { $0.old() } ? [Self.unused] : []) : []
+    return RowKeys(
+      name: "apps", ids: cards + apps.map(\.id) + staying.map(\.url),
+      start: apps.first?.id, url: { $0.isFileURL ? $0 : nil },
+      open: { id in
+        if id == Self.leftovers {
+          m.findLeftovers()
+        } else if id == Self.unused {
+          onlyOld.toggle()
+        } else if let app = apps.first(where: { $0.id == id }) {
+          m.look(into: app)
+        } else {
+          NSWorkspace.shared.activateFileViewerSelecting([id])
+        }
+      })
   }
   @ViewBuilder var old: some View {
     let unused = all.filter { $0.old() }
@@ -342,7 +403,7 @@ struct AppList: View {
         Button(onlyOld ? m.l("Show All", "عرض الكل") : m.l("Show", "عرض")) {
           onlyOld.toggle()
         }.secondaryAction()
-      }.card().listRowSeparator(.hidden).padding(.bottom, 6)
+      }.card().listRowSeparator(.hidden).padding(.bottom, 6).listRow(Self.unused)
     }
   }
   func count(_ n: Int) -> String {
@@ -453,7 +514,7 @@ struct StayingRow: View {
       } label: {
         Label(m.l("Show in Finder", "عرض في فايندر"), systemImage: "folder")
           .labelStyle(.iconOnly).frame(width: 24, height: 24).contentShape(Rectangle())
-      }.buttonStyle(.plain).foregroundStyle(.secondary)
+      }.buttonStyle(Keyed(.plain)).foregroundStyle(.secondary)
         .help(m.l("Show in Finder", "عرض في فايندر"))
     }.padding(.vertical, 5)
   }
@@ -696,7 +757,11 @@ struct AppFiles: View {
   func sum(_ files: [Candidate]) -> UInt64 { files.reduce(0) { $0 + $1.bytes } }
   // Pressing the button is the choice of the app and of what is surely its own. The rest counts
   // only when it was ticked.
-  var chosen: [Candidate] { part(.sure) + m.apps.selected.filter { $0.group != "sure" } }
+  // For an app that is already gone nothing is chosen ahead.
+  var chosen: [Candidate] {
+    left ? m.apps.selected : part(.sure) + m.apps.selected.filter { $0.group != "sure" }
+  }
+  var left: Bool { app.leftover == true }
   var gone: Bool { !files.contains { $0.kind == .app } }
   static let colors: [AppPart: Color] = [.sure: .blue1, .data: .green6, .check: .yellow4]
   func title(_ part: AppPart) -> String {
@@ -713,7 +778,9 @@ struct AppFiles: View {
   func text(_ part: AppPart) -> String {
     switch part {
     case .sure:
-      files.count == 1 && !gone ? "" : m.l("Safe to remove with it", "تُزال معه بأمان")
+      left
+        ? m.l("No app here uses them", "لا يستخدمها تطبيق هنا")
+        : files.count == 1 && !gone ? "" : m.l("Safe to remove with it", "تُزال معه بأمان")
     case .data: m.l("Stays unless you tick it", "تبقى ما لم تحددها")
     case .check: m.l("Maybe not only for this app", "قد لا يخص هذا التطبيق وحده")
     }
@@ -738,12 +805,15 @@ struct AppFiles: View {
         notes
       }.padding(.horizontal, 28).padding(.vertical, 20).frame(maxWidth: 760)
         .frame(maxWidth: .infinity)
+        .rowKeys(m, rows)
     }
+    .answers(m, .trash) { m.prepare(chosen, from: m.apps) { plan = $0 } }
     .safeAreaInset(edge: .bottom, spacing: 0) { bar }
     .sheet(item: $plan) { AppConfirm(m: m, app: app, plan: $0) }
     #if DEBUG
       .onAppear {
-        if ProcessInfo.processInfo.environment["MIKNASA_STATE"] == "appConfirm" {
+        let state = ProcessInfo.processInfo.environment
+        if state["MIKNASA_STATE"] == "appConfirm" || state["MIKNASA_THEN"] == "ticked" {
           m.prepare(chosen, from: m.apps) { plan = $0 }
         }
       }
@@ -756,7 +826,9 @@ struct AppFiles: View {
         Text(app.name).font(.page)
         Text(
           gone
-            ? m.l("The app is gone. These files are left.", "أُزيل التطبيق وبقيت هذه الملفات.")
+            ? left
+              ? about
+              : m.l("The app is gone. These files are left.", "أُزيل التطبيق وبقيت هذه الملفات.")
             : "\u{2068}" + m.bytes(sum(files)) + "\u{2069}"
               + (files.count == 1 ? "" : m.l(" with its files", " مع ملفاته"))
               + (app.used.map { m.l(" · Last opened ", " · آخر فتح ") + m.opened($0) } ?? "")
@@ -764,6 +836,12 @@ struct AppFiles: View {
       }
       Spacer(minLength: 0)
     }
+  }
+  var about: String {
+    "\u{2068}" + m.bytes(sum(files)) + "\u{2069} · " + m.items(files.count)
+      + (part(.sure).isEmpty && part(.data).isEmpty
+        ? m.l(" · We are not sure of its app", " · لسنا متأكدين من تطبيقها")
+        : m.l(" · The app is no longer here", " · لم يعد التطبيق هنا"))
   }
   func section(_ item: AppPart) -> some View {
     let files = part(item)
@@ -778,14 +856,36 @@ struct AppFiles: View {
         if sum(files) > 0 {
           Text(m.bytes(sum(files))).font(.detail).foregroundStyle(.secondary).monospacedDigit()
         }
+        if left, item == .sure, files.count > 1 { selectAll(files) }
       }.padding(.horizontal, 4)
       VStack(spacing: 10) {
         ForEach(files) { file in
           if file != files.first { Divider() }
-          AppFileRow(m: m, file: file, optional: item != .sure)
+          AppFileRow(m: m, file: file, optional: optional(file))
+            .padding(.horizontal, 6).padding(.vertical, 3).keyRow(file.id)
         }
       }.card(14)
     }
+  }
+  func optional(_ file: Candidate) -> Bool { left || file.group != AppPart.sure.rawValue }
+  // Selecting everything takes only what is surely its own. Data is ticked one by one.
+  var rows: RowKeys<URL> {
+    RowKeys(
+      name: "app", ids: AppPart.allCases.flatMap(part).map(\.id), url: { $0 },
+      tick: { id in
+        guard let file = files.first(where: { $0.id == id }), optional(file) else {
+          return NSSound.beep()
+        }
+        m.apps.selection.formSymmetricDifference([id])
+      },
+      all: { if left { m.apps.selection.formUnion(part(.sure).map(\.id)) } })
+  }
+  func selectAll(_ files: [Candidate]) -> some View {
+    let ids = Set(files.map(\.id))
+    let all = ids.isSubset(of: m.apps.selection)
+    return Button(all ? m.l("Select None", "إلغاء التحديد") : m.l("Select All", "تحديد الكل")) {
+      if all { m.apps.selection.subtract(ids) } else { m.apps.selection.formUnion(ids) }
+    }.buttonStyle(Keyed(.link))
   }
   @ViewBuilder var notes: some View {
     let lines: [(String, String)] = [
@@ -809,6 +909,19 @@ struct AppFiles: View {
           m.l(
             "An iPhone or iPad app. macOS keeps its data under a hidden name, so it may stay.",
             "تطبيق آيفون أو آيباد. يحفظ macOS بياناته باسم غير ظاهر، لذلك قد تبقى.")
+        ) : nil,
+      left && files.contains(where: \.starts)
+        ? (
+          "power",
+          m.l(
+            "What starts by itself is stopped first.", "نوقف ما يعمل تلقائيًا قبل نقله.")
+        ) : nil,
+      left && files.contains(where: \.forAll)
+        ? (
+          "lock",
+          m.l(
+            "macOS may ask for your password to move files for all users.",
+            "قد يطلب macOS كلمة مرورك لنقل ملفات كل المستخدمين.")
         ) : nil,
       app.shared && !gone
         ? (
@@ -838,6 +951,9 @@ struct AppFiles: View {
         ).font(.detail).foregroundStyle(data ? .orange : .secondary)
       } else if hasData {
         Text(m.l("Your data stays", "بياناتك تبقى")).font(.detail).foregroundStyle(.secondary)
+      } else if left, chosen.isEmpty {
+        Text(m.l("Choose what to remove", "حدّد ما تريد إزالته")).font(.detail)
+          .foregroundStyle(.secondary)
       }
     } trailing: {
       Button {
@@ -849,7 +965,7 @@ struct AppFiles: View {
             : files.count == 1
               ? m.l("Remove App", "أزل التطبيق")
               : m.l("Remove App and Its Files", "أزل التطبيق وملفاته"))
-            + " · \u{2068}" + m.bytes(sum(chosen)) + "\u{2069}"
+            + (sum(chosen) == 0 ? "" : " · \u{2068}" + m.bytes(sum(chosen)) + "\u{2069}")
         ).fontWeight(.semibold)
       }.primaryAction().disabled(chosen.isEmpty)
     }
@@ -875,7 +991,7 @@ struct AppFileRow: View {
             set: {
               if $0 { m.apps.selection.insert(file.id) } else { m.apps.selection.remove(file.id) }
             })
-        ).toggleStyle(.checkbox).labelsHidden()
+        ).toggleStyle(KeyedToggle(.checkbox)).labelsHidden()
       } else {
         Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.blue1)
           .accessibilityHidden(true)
@@ -902,7 +1018,7 @@ struct AppFileRow: View {
       } label: {
         Label(m.l("Show in Finder", "عرض في فايندر"), systemImage: "folder")
           .labelStyle(.iconOnly).frame(width: 24, height: 24).contentShape(Rectangle())
-      }.buttonStyle(.plain).foregroundStyle(.secondary)
+      }.buttonStyle(Keyed(.plain)).foregroundStyle(.secondary)
         .help(m.l("Show in Finder", "عرض في فايندر"))
     }
   }
@@ -994,7 +1110,7 @@ struct AppConfirm: View {
           all
             ? m.l("Hide Files", "إخفاء الملفات")
             : m.l("Show Files", "عرض الملفات") + " (" + m.number(plan.files.count) + ")"
-        ) { all.toggle() }.buttonStyle(.link)
+        ) { all.toggle() }.buttonStyle(Keyed(.link))
         Spacer()
         Button(m.l("Cancel", "إلغاء")) { dismiss() }.secondaryAction()
           .keyboardShortcut(.cancelAction)
@@ -1041,6 +1157,8 @@ struct AppDone: View {
       $0.group == "data" && !locked.contains($0.id)
     }
     let whole = finished.moved.contains { $0.kind == .app }
+    // What failed stays selected, so this is what the person asked for and did not get.
+    let shared = app.leftover == true ? m.apps.selected.filter(\.forAll).count : 0
     GeometryReader { area in
       ScrollView {
         VStack(spacing: 22) {
@@ -1049,7 +1167,8 @@ struct AppDone: View {
               .foregroundStyle(.white).frame(width: 56, height: 56)
               .background(Color.green.gradient, in: Circle()).accessibilityHidden(true)
             VStack(spacing: 6) {
-              Text(title(whole)).font(.page)
+              Text(title(whole, some: app.leftover == true && (shared > 0 || left != nil))).font(
+                .page)
               Text(
                 "\u{2068}" + m.bytes(finished.bytes) + "\u{2069}"
                   + (finished.emptied
@@ -1101,20 +1220,39 @@ struct AppDone: View {
           if let left {
             UnfinishedNotice(m: m, left: left).card(20)
           }
+          if shared > 0 { SharedStayed(m: m, count: shared, finder: finished.finder).card(20) }
+          if app.leftover == true,
+            finished.moved.contains(where: { $0.url.path.contains("/LaunchDaemons/") })
+          {
+            Label(
+              m.l(
+                "Restart your Mac to stop what was running for all users.",
+                "أعد تشغيل الجهاز ليتوقف ما كان يعمل لكل المستخدمين."),
+              systemImage: "arrow.clockwise"
+            ).font(.detail).foregroundStyle(.secondary)
+          }
           if !finished.failed.isEmpty, !finished.locked {
             Button(
               m.l("Some items stayed in place. See why", "بقيت بعض العناصر في مكانها. اعرف السبب")
-            ) { details = true }.buttonStyle(.link)
+            ) { details = true }.buttonStyle(Keyed(.link))
           }
-          Button(m.l("Back to Apps", "العودة إلى التطبيقات")) { m.leaveApp() }.secondaryAction()
+          Button(
+            app.leftover == true && m.leftovers != nil
+              ? m.l("Back to the List", "العودة إلى القائمة")
+              : m.l("Back to Apps", "العودة إلى التطبيقات")
+          ) { m.leaveApp() }.secondaryAction()
         }.padding(.horizontal, 32).padding(.vertical, 20).frame(maxWidth: 620)
           .frame(maxWidth: .infinity, minHeight: area.size.height)
       }
     }.sheet(isPresented: $details) { NotMoved(m: m, lines: finished.failed) }
   }
-  func title(_ whole: Bool) -> String {
+  func title(_ whole: Bool, some: Bool) -> String {
     let name = "\u{2068}" + app.name + "\u{2069}"
     if finished.emptied { return m.l("\(app.name) is gone", "أُزيل \(name)") }
+    if some {
+      return m.l(
+        "Some files of \(app.name) are in the Trash", "بعض ملفات \(name) في السلة الآن")
+    }
     return whole
       ? m.l("\(app.name) is in the Trash", "\(name) في السلة الآن")
       : m.l("The files of \(app.name) are in the Trash", "ملفات \(name) في السلة الآن")
@@ -1130,14 +1268,20 @@ struct AppStayed: View {
   var text: String {
     if finished.finder {
       return m.l(
-        "Finder has to move this app. In Settings, turn on Finder under Miknasa, then try again.",
-        "هذا التطبيق ينقله فايندر. فعّل فايندر تحت مِكْنسَة في الإعدادات، ثم أعد المحاولة.")
+        app.leftover == true
+          ? "Finder has to move these files. In Settings, turn on Finder under Miknasa, then try again."
+          : "Finder has to move this app. In Settings, turn on Finder under Miknasa, then try again.",
+        app.leftover == true
+          ? "هذه الملفات ينقلها فايندر. فعّل فايندر تحت مِكْنسَة في الإعدادات، ثم أعد المحاولة."
+          : "هذا التطبيق ينقله فايندر. فعّل فايندر تحت مِكْنسَة في الإعدادات، ثم أعد المحاولة.")
     }
     return finished.locked
       ? m.l(
         "macOS did not get your OK, so nothing was touched. Try again and enter your Mac password when it asks.",
         "لم تصل موافقتك إلى macOS، فلم نلمس شيئًا. أعد المحاولة واكتب كلمة مرور جهازك حين يطلبها.")
-      : m.l("Its files stayed too.", "وبقيت ملفاته كما هي.")
+      : app.leftover == true
+        ? m.l("The files are still in place.", "ما زالت الملفات في مكانها.")
+        : m.l("Its files stayed too.", "وبقيت ملفاته كما هي.")
   }
   var body: some View {
     Welcome(
@@ -1151,8 +1295,12 @@ struct AppStayed: View {
         Button(m.l("See Why", "اعرف السبب")) { details = true }.secondaryAction()
       } else {
         Button(m.l("Show in Finder", "عرض في فايندر")) {
-          NSWorkspace.shared.activateFileViewerSelecting([app.url])
+          NSWorkspace.shared.activateFileViewerSelecting(
+            app.leftover == true ? m.apps.selected.map(\.url) : [app.url])
         }.secondaryAction()
+      }
+      if let left = m.unfinished.first(where: { $0.app == app }) {
+        Button(m.l("Finish…", "إكمال الإزالة…")) { m.finishing = left.app }.secondaryAction()
       }
       Button(m.l("Try Again", "أعد المحاولة")) { m.tryAgain() }.primaryAction()
         .keyboardShortcut(.defaultAction)
@@ -1282,7 +1430,8 @@ struct FinishSheet: View {
   }
   var buttons: some View {
     HStack(spacing: 10) {
-      Button(m.l("Keep These Files", "أبقِ هذه الملفات")) { m.forget(left) }.buttonStyle(.link)
+      Button(m.l("Keep These Files", "أبقِ هذه الملفات")) { m.forget(left) }.buttonStyle(
+        Keyed(.link))
       Spacer()
       Button(m.l("Not Now", "ليس الآن")) { m.finishing = nil }.secondaryAction()
         .keyboardShortcut(.cancelAction)
@@ -1319,21 +1468,30 @@ struct AppOwn: View {
       symbol: "lock.shield.fill", color: .neutral,
       title: m.l(
         "\(app.name) is removed its own way", "لـ\u{2068}\(app.name)\u{2069} طريقة إزالة خاصة"),
-      text: remover == nil
+      text: remover == nil && app.leftover == true
         ? m.l(
-          "It works deep inside macOS, so removing only its files could cause problems. Look for Uninstall in the app’s menus or on its maker’s site.",
-          "يعمل هذا التطبيق في عمق النظام، وإزالة ملفاته وحدها قد تسبب مشاكل. ابحث عن «إزالة التثبيت» في قوائم التطبيق أو موقع الشركة."
+          "Parts of it reach deep into macOS. Get the uninstaller from its maker’s site, or install the app again and remove it from its own menus.",
+          "تعمل أجزاء منه في عمق النظام. نزّل أداة الإزالة من موقع الشركة، أو ثبّت التطبيق من جديد ثم أزله من قوائمه."
         )
-        : m.l(
-          "Its maker includes an uninstaller that removes everything properly.",
-          "وفّرت الشركة أداة تزيله بالكامل وبشكل صحيح.")
+        : remover == nil
+          ? m.l(
+            "It works deep inside macOS, so removing only its files could cause problems. Look for Uninstall in the app’s menus or on its maker’s site.",
+            "يعمل هذا التطبيق في عمق النظام، وإزالة ملفاته وحدها قد تسبب مشاكل. ابحث عن «إزالة التثبيت» في قوائم التطبيق أو موقع الشركة."
+          )
+          : m.l(
+            "Its maker includes an uninstaller that removes everything properly.",
+            "وفّرت الشركة أداة تزيله بالكامل وبشكل صحيح.")
     ) {
-      Button(m.l("Back to Apps", "العودة إلى التطبيقات")) { m.leaveApp() }.secondaryAction()
+      if app.leftover == true {
+        Button(m.l("Back to the List", "العودة إلى القائمة")) { m.leaveApp() }.secondaryAction()
+      } else {
+        Button(m.l("Back to Apps", "العودة إلى التطبيقات")) { m.leaveApp() }.secondaryAction()
+      }
       if let remover {
         Button(m.l("Show Its Uninstaller", "عرض أداة الإزالة")) {
           NSWorkspace.shared.activateFileViewerSelecting([remover])
         }.primaryAction()
-      } else {
+      } else if app.leftover != true {
         Button(m.l("Open the App", "فتح التطبيق")) { NSWorkspace.shared.open(app.url) }
           .primaryAction()
       }

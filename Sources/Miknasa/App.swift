@@ -83,9 +83,7 @@ struct Miknasa: App {
         .onAppear {
           NSApp.setActivationPolicy(.regular)
           NSApp.activate(ignoringOtherApps: true)
-          #if canImport(Sparkle)
-            _ = UpdateService.shared
-          #endif
+          AppUpdates.shared.start { model.busy }
           #if DEBUG
             if let path = ProcessInfo.processInfo.environment["MIKNASA_CAPTURE"] {
               Task { @MainActor in await capture(to: path) }
@@ -94,17 +92,7 @@ struct Miknasa: App {
         }
     }
     .defaultSize(width: 1040, height: 740)
-    .commands {
-      CommandGroup(after: .newItem) {
-        Button(model.l("Scan My Mac", "افحص جهازي")) { model.scanMac() }
-          .keyboardShortcut("r").disabled(model.busy)
-      }
-      CommandGroup(replacing: .help) {
-        Link(
-          model.l("Miknasa on GitHub", "مِكْنسَة على GitHub"),
-          destination: URL(string: "https://github.com/jabaliov/miknasa")!)
-      }
-    }
+    .commands { KeyMenus(m: model, now: MenuState(model)) }
     Settings { Preferences(m: model) }
   }
 
@@ -248,6 +236,37 @@ struct Miknasa: App {
           }
           if ProcessInfo.processInfo.environment["MIKNASA_THEN"] == "list" { model.leaveApp() }
         }
+      case "leftovers":
+        // MIKNASA_APP opens one of them. MIKNASA_THEN=move moves what is ticked, among samples.
+        guard Sandbox.folder != nil else { break }
+        while model.installed == nil { try? await Task.sleep(for: .milliseconds(100)) }
+        model.findLeftovers()
+        while model.busy { try? await Task.sleep(for: .milliseconds(100)) }
+        guard
+          let left = model.leftovers?.first(where: {
+            $0.app.name == ProcessInfo.processInfo.environment["MIKNASA_APP"]
+          })
+        else {
+          try? await Task.sleep(for: .seconds(1))
+          break
+        }
+        let ticked = left.files.filter { $0.group == AppPart.sure.rawValue }
+        model.look(into: left)
+        if ProcessInfo.processInfo.environment["MIKNASA_THEN"] == "ticked" {
+          model.apps.selection = Set(ticked.map(\.id))
+        }
+        if let then = ProcessInfo.processInfo.environment["MIKNASA_THEN"] {
+          let sure = left.files.filter { then == "all" || $0.group == AppPart.sure.rawValue }
+          model.apps.selection = Set(sure.map(\.id))
+          if !then.hasPrefix("tick") {
+            model.prepare(model.apps.selected, from: model.apps) {
+              model.remove(left.app, $0.files)
+            }
+            try? await Task.sleep(for: .seconds(1))
+            while model.busy { try? await Task.sleep(for: .milliseconds(100)) }
+          }
+        }
+        try? await Task.sleep(for: .seconds(1))
       case "appsEnd":
         while model.installed == nil { try? await Task.sleep(for: .milliseconds(100)) }
         try? await Task.sleep(for: .seconds(1))
@@ -274,22 +293,10 @@ struct Miknasa: App {
         while model.busy { try? await Task.sleep(for: .milliseconds(200)) }
         try? await Task.sleep(for: .seconds(1))
       }
-      // cacheDisplay leaves out system materials, so the window server takes the picture.
-      // An app may always picture its own window.
-      typealias Picture =
-        @convention(c) (CGRect, UInt32, UInt32, UInt32) -> Unmanaged<CGImage>?
-      if let window = NSApp.windows.first(where: { $0.isVisible && $0.frame.width > 800 }),
-        let symbol = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGWindowListCreateImage")
-      {
-        let take = unsafeBitCast(symbol, to: Picture.self)
-        // The sheet when there is one, unless the system draws it somewhere else.
-        let image = [window.attachedSheet, window].compactMap { $0 }.lazy.compactMap {
-          take(.null, 1 << 3, UInt32($0.windowNumber), 1 << 0 | 1 << 3)?.takeRetainedValue()
-        }.first
-        try? image.flatMap {
-          NSBitmapImageRep(cgImage: $0).representation(using: .png, properties: [:])
-        }?.write(to: URL(fileURLWithPath: path), options: .withoutOverwriting)
+      if let keys = ProcessInfo.processInfo.environment["MIKNASA_KEYS"] {
+        await Keys.press(keys) { model.busy }
       }
+      Keys.picture(path)
       model.introduction = nil
       model.helping = false
       model.finishing = nil

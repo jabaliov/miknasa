@@ -36,6 +36,7 @@ and everything goes to the Trash, so you can change your mind.
 |---|---|
 | 🧹 **Clean up** | App and browser temporary files, logs, old installers, developer files, and leftovers of removed apps |
 | 📦 **Remove apps** | An app together with its files. Your data stays unless you tick it |
+| 🧩 **Files of removed apps** | What stayed on your Mac after any app was removed, grouped by maker |
 | 👯 **Duplicates** | Exact copies and photos that look alike. One copy always stays |
 | 🐘 **Large files** | The biggest files in any folder you choose |
 | 🗺️ **Storage map** | See what fills a folder, and press a block to look inside |
@@ -80,6 +81,22 @@ macOS asks before an app opens Downloads or Documents. Miknasa tells you why fir
 <img src="Site/en-access.png" width="380" alt="Before the first scan: your Mac will ask you first, with the reason for each folder">
 <img src="Site/en-help.png" width="380" alt="After refusing: Downloads is not allowed, with a button to be asked again and the steps in System Settings">
 </div>
+
+### Keyboard only
+
+Everything works without a mouse. Press **⌘/** in the app to see all the keys.
+
+| Keys | What they do |
+| --- | --- |
+| ⌘1 to ⌘6 | Go to a page |
+| ↑ ↓ | Move through the rows |
+| Space | Tick or untick |
+| Return | Open the row, or preview a file |
+| Tab | Go to the next button |
+| ⌘⌫ | Move to Trash. It asks first |
+| ⌘[ | Back |
+| ⌘F | Find |
+| ⌘R | Scan my Mac |
 
 ## Install
 
@@ -160,12 +177,12 @@ An assistant can only look. Moving files to the Trash is off until you allow it 
 
 ## Good to know
 
-- This is an early version, tested on one Mac with macOS 27. It is built for macOS 14 and later, and reports from other versions are [very welcome](https://github.com/jabaliov/miknasa/issues/new/choose).
+- Tested on one Mac with macOS 27. It is built for macOS 14 and later, and reports from other versions are [very welcome](https://github.com/jabaliov/miknasa/issues/new/choose).
 - Intel Macs are not supported.
 - Sizes are estimates.
 - Finding similar videos needs FFmpeg.
 - Some previews from Mole are shown as it writes them, in English.
-- The app doesn't update itself yet. Choose **Watch > Custom > Releases** on this page to hear about new versions.
+- From 1.0.0, the app tells you about new versions and installs them. Older versions need one last manual update.
 
 ## Built with
 
@@ -173,9 +190,10 @@ An assistant can only look. Moving files to the Trash is off until you allow it 
 |---|---|
 | [Mole](https://github.com/tw93/Mole) by tw93 | Finds temporary files and leftovers, and measures folders. GPL-3.0 |
 | [Czkawka](https://github.com/qarmin/czkawka) by Rafał Mikrut | Finds duplicates, similar photos, and large files. MIT |
-| Swift and SwiftUI | The app itself, with no third-party code inside |
+| [Sparkle](https://sparkle-project.org) | Installs updates of the app, and comes inside it. MIT |
+| Swift and SwiftUI | The app itself |
 
-Thank you to both projects. Miknasa downloads them from their official pages and doesn't include or change their code. [More about licenses](THIRD_PARTY.md).
+Thank you to all of them. Miknasa downloads Mole and Czkawka from their official pages and doesn't include or change their code. [More about licenses](THIRD_PARTY.md).
 
 ## Build it yourself
 

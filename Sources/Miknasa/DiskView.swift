@@ -27,11 +27,11 @@ struct DiskView: View {
         if ready {
           Button(m.l("Choose a Folder…", "اختيار مجلد…")) { m.chooseToMeasure() }.secondaryAction()
           Button(m.l("Map My Home Folder", "اعرض خريطة جهازي")) { m.measure(Model.home) }
-            .primaryAction().keyboardShortcut(.defaultAction)
+            .primaryAction().keyboardShortcut(.defaultAction).lands(m)
         } else {
           SettingsLink { Text(m.l("Open Settings", "فتح الإعدادات")) }.primaryAction()
         }
-      }.disabled(m.busy)
+      }.disabled(m.busy).answers(m, .folder) { m.chooseToMeasure() }
     }
   }
 }
@@ -83,22 +83,35 @@ private struct DiskFolder: View {
               "أبقى macOS بعض المجلدات خاصة، فالحجم الفعلي أكبر."),
             systemImage: "lock"
           ).font(.detail).foregroundStyle(.secondary)
-          SettingsLink { Text(m.l("Permissions…", "الصلاحيات…")) }.buttonStyle(.link).font(.detail)
+          SettingsLink { Text(m.l("Permissions…", "الصلاحيات…")) }.buttonStyle(Keyed(.link)).font(
+            .detail)
         }
-        if query.isEmpty && disk.total > 0 { map(sorted) }
+        // The list below has every block too, so Tab does not stop at each of them.
+        if query.isEmpty && disk.total > 0 { map(sorted).environment(\.quietKeys, true) }
         LazyVStack(spacing: 0) {
           ForEach(rows, id: \.path) { item in
             if item.path != rows.first?.path { Divider().padding(.leading, 60) }
-            row(item)
+            row(item).keyRow(item.path)
           }
         }.background(
           Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 16, style: .continuous)
         ).clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+          .rowKeys(
+            m,
+            RowKeys(
+              name: "disk", ids: rows.map(\.path), url: { URL(fileURLWithPath: $0) },
+              open: { path in rows.first { $0.path == path }.map(open) }))
         if rows.isEmpty { ContentUnavailableView.search(text: query) }
       }.padding(.horizontal, 28).padding(.vertical, 16).frame(maxWidth: 1000)
         .frame(maxWidth: .infinity)
     }
     .searchable(text: $query, prompt: m.l("Search this folder", "البحث في هذا المجلد"))
+    .onSubmit(of: .search) {
+      m.keys.spots["disk"] = rows.first.map { AnyHashable($0.path) }
+      Keyboard.release()
+      m.keys.landing += 1
+    }
+    .answers(m, .folder) { m.chooseToMeasure() }
     .toolbar {
       ToolbarItem(placement: .navigation) {
         Button {
@@ -130,7 +143,7 @@ private struct DiskFolder: View {
           if i == m.disk.count - 1 {
             Text(title).fontWeight(.semibold)
           } else {
-            Button(title) { m.disk.removeLast(m.disk.count - 1 - i) }.buttonStyle(.link)
+            Button(title) { m.disk.removeLast(m.disk.count - 1 - i) }.buttonStyle(Keyed(.link))
           }
         }
       }.lineLimit(1)
@@ -166,7 +179,7 @@ private struct DiskFolder: View {
       block(
         title, amount, app: item.path.hasSuffix(".app") ? item.path : nil, share: share,
         rank: rank, folder: folder, over: hovered == item.path)
-    }.buttonStyle(.plain).onHover { hovered = $0 ? item.path : nil }
+    }.buttonStyle(Keyed(.plain)).onHover { hovered = $0 ? item.path : nil }
       .help(String("\(title) · \(amount)"))
       .accessibilityLabel(String("\(action)\(title), \(amount)"))
   }
@@ -230,7 +243,7 @@ private struct DiskFolder: View {
             .foregroundStyle(.tertiary).opacity(item.isDir == true ? 1 : 0)
             .accessibilityHidden(true)
         }.contentShape(Rectangle())
-      }.buttonStyle(.plain).allowsHitTesting(item.isDir == true && !m.busy)
+      }.buttonStyle(Keyed(.plain)).allowsHitTesting(item.isDir == true && !m.busy)
         .accessibilityLabel(
           String(
             "\(item.isDir == true ? m.l("Open ", "فتح ") : "")\(name(item)), \(size(item))"))
@@ -239,7 +252,7 @@ private struct DiskFolder: View {
       } label: {
         Label(m.l("Show in Finder", "إظهار في فايندر"), systemImage: "arrow.up.forward.app")
           .frame(width: 28, height: 28).contentShape(Rectangle())
-      }.labelStyle(.iconOnly).buttonStyle(.borderless)
+      }.labelStyle(.iconOnly).buttonStyle(Keyed(.borderless))
         .help(m.l("Show in Finder", "إظهار في فايندر"))
     }.padding(.horizontal, 16).padding(.vertical, 8)
       .background(Color.primary.opacity(hovered == item.path ? 0.06 : 0))

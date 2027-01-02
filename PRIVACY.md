@@ -17,9 +17,10 @@ Miknasa has no account, no ads, no analytics, and no server.
 **The connections the app makes**
 
 - **GitHub**, to download Mole and Czkawka and to look for new versions of them once a day.
+- **GitHub** again, to look for a new version of Miknasa once a day, and to download it when you agree. You can turn this off in **Settings > General**.
 - **formulae.brew.sh**, to confirm the checksum of a new Mole version.
 
-They see your IP address, as with any website. Nothing about you or your files is sent. You can turn off automatic installation in **Settings > Scanning Tools**. Mole and Czkawka are separate projects with their own behavior.
+They see your IP address, as with any website. Nothing about you or your files is sent. You can turn off automatic installation of the tools in **Settings > Scanning Tools**. Mole and Czkawka are separate projects with their own behavior.
 
 **If you connect an assistant**
 

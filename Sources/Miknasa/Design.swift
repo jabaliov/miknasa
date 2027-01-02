@@ -48,11 +48,11 @@ extension Bucket {
 extension View {
   // Buttons that sit side by side always share one size and shape.
   func primaryAction(hero: Bool = false) -> some View {
-    buttonStyle(.borderedProminent).buttonBorderShape(.capsule)
+    buttonStyle(Keyed(.borderedProminent)).buttonBorderShape(.capsule)
       .controlSize(hero ? .extraLarge : .large)
   }
   func secondaryAction() -> some View {
-    buttonStyle(.bordered).buttonBorderShape(.capsule).controlSize(.large)
+    buttonStyle(Keyed(.bordered)).buttonBorderShape(.capsule).controlSize(.large)
   }
   func card(_ padding: CGFloat = 16) -> some View {
     self.padding(padding).frame(maxWidth: .infinity, alignment: .leading)
@@ -90,6 +90,8 @@ struct Info: View {
   let m: Model
   let about: Explanation
   var symbol = "info.circle"
+  // The explanation of the whole page, which the Help menu opens too.
+  var page = false
   @State private var open = false
   var body: some View {
     Button {
@@ -97,8 +99,9 @@ struct Info: View {
     } label: {
       Label(m.l("About ", "شرح ") + about.title, systemImage: symbol).labelStyle(.iconOnly)
         .frame(width: 26, height: 26).contentShape(Rectangle())
-    }.buttonStyle(.plain).foregroundStyle(open ? Color.accentColor : .secondary)
+    }.buttonStyle(Keyed(.plain)).foregroundStyle(open ? Color.accentColor : .secondary)
       .help(m.l("What is this?", "ما هذا؟"))
+      .answers(m, .info) { if page { open.toggle() } }
       .popover(isPresented: $open, arrowEdge: .bottom) {
         VStack(alignment: .leading, spacing: 14) {
           Text(about.title).font(.system(size: 15, weight: .semibold))
@@ -347,7 +350,7 @@ struct CardButton: View {
           }.multilineTextAlignment(.leading)
           Spacer(minLength: 0)
         }.padding(.vertical, 14).padding(.leading, 14).contentShape(Rectangle())
-      }.buttonStyle(.plain)
+      }.buttonStyle(Keyed(.plain)).environment(\.ringRadius, 16)
       info
       Image(systemName: "chevron.forward").font(.system(size: 12, weight: .semibold))
         .foregroundStyle(.tertiary).accessibilityHidden(true)

@@ -19,6 +19,12 @@ certificate leaf = H"47eb20240b799cb05483f1e277797fb619b94cbc"
 
 The app is signed with the project's own certificate and isn't notarized by Apple. It isn't in Apple's sandbox, because a sandboxed app can't look through caches.
 
+## Updates of the app
+
+[Sparkle](https://sparkle-project.org) 2.11.2 installs updates. It is fetched by checksum when the app is built. Both the feed and the download must be signed with the project's Ed25519 key, and the download is checked before it is opened. The feed must also name this app. The private key is not in this repository.
+
+Because the certificate is the project's own and not from Apple, macOS would refuse to load Sparkle inside the app. The app therefore turns off library validation. The cost: a program that already runs as you, and that macOS allows to change apps, could replace Sparkle inside Miknasa and use the folder access you gave Miknasa. A Developer ID certificate would remove this exception.
+
 ## How the app limits itself
 
 The built-in scan considers only old regular files in narrow roots. Engine suggestions are untrusted: each path must be in its real form, owned by the user, inside an allowed area and outside exclusions. Links, hard links and changed identities are rejected. Folder contents are not hashed, so a change deep inside a reviewed folder may not be noticed. Plans are rechecked before each Trash request. A race between path checks and platform calls remains possible. Never use this build on untrusted writable trees. Folder access is requested by macOS as needed. No operation should require entering a password in Miknasa.

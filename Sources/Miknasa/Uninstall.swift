@@ -16,6 +16,8 @@ struct InstalledApp: Identifiable, Hashable, Codable, Sendable {
   let shared: Bool
   // Apps that reach into macOS need their maker's way of removing them.
   let special: Bool
+  // Stands for an app that is already gone. Its address is only a name, not a place.
+  var leftover: Bool?
   var id: URL { url }
   func old(_ now: Date = Date()) -> Bool {
     used.map { now.timeIntervalSince($0) > 365 * 86_400 } ?? false
@@ -492,7 +494,7 @@ extension InstalledApp {
     return found
   }
   // Looking inside another app's container makes macOS ask the person about private data.
-  private static func quiet(_ path: String, _ home: String) -> UInt64 {
+  static func quiet(_ path: String, _ home: String) -> UInt64 {
     let guarded = ["Containers", "Group Containers"].map { home + "/Library/" + $0 + "/" }
     return guarded.contains(where: path.hasPrefix) ? 0 : size(URL(fileURLWithPath: path))
   }
